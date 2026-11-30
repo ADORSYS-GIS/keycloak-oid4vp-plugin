@@ -11,7 +11,7 @@ Use this prompt from a checkout of `ADORSYS-GIS/keycloak-oid4vp-plugin` to asses
 - EUDIPLO change scope: `apps/backend`
 - Plugin under review: the current checkout of this repository
 
-Use GitHub access or Git to retrieve the baseline and candidate revisions. Record both full SHAs. If the baseline cannot be found, is not an ancestor of the candidate, or the relevant source is unavailable, stop the affected analysis and report the limitation; do not silently choose a different range. Do not modify either checkout or advance `baseline.sha`.
+Use GitHub access or Git to retrieve the baseline and candidate revisions. Record both full SHAs. If the baseline cannot be found, is not an ancestor of the candidate, or the relevant source is unavailable, stop the affected analysis and report the limitation; do not silently choose a different range. Do not modify either checkout or advance `baseline.sha` unless a later runtime instruction explicitly authorizes it.
 
 ## Review Steps
 
@@ -34,7 +34,9 @@ Score the supported-flow impact, not code size or perceived importance. State co
 
 ## Report Format
 
-Return a concise Markdown report with:
+Return a concise Markdown report. Its first non-empty line must be exactly `# EUDIPLO Compatibility Review`; do not add a preamble before this heading. Apply this rule even when reporting a limitation or incomplete analysis.
+
+After the heading, include:
 
 1. **Range:** EUDIPLO repository/branch, baseline SHA, candidate SHA, number of commits and changed `apps/backend` paths, and a link to the upstream compare view.
 2. **Summary:** the most relevant behavioral changes and an overall compatibility direction/score, or `No demonstrated impact` when appropriate.
@@ -49,4 +51,4 @@ Avoid repeating every changed path in the narrative; link the full compare and c
 
 ## Cadence
 
-Run this review weekly against the latest EUDIPLO `main`. Keep the baseline unchanged until the team has reviewed and recorded the report. Once the range has been reviewed, update `baseline.sha` to the reviewed candidate SHA in a separate change so the next review starts there.
+Run this review weekly against the latest EUDIPLO `main`. Keep the baseline unchanged until the team has reviewed and approved the report. When explicitly authorized by the runtime instruction, include the report and candidate SHA update in a pull request so the next review starts from the merged candidate.

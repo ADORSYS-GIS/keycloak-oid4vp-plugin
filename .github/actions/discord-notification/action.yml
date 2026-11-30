@@ -1,5 +1,5 @@
 name: Notify Discord
-description: Send a workflow failure notification to Discord.
+description: Send a workflow notification to Discord.
 inputs:
   webhook-url:
     description: Discord webhook URL; leave empty when notifications are unavailable.
@@ -7,6 +7,10 @@ inputs:
   title:
     description: Notification title.
     required: true
+  color:
+    description: Decimal Discord embed color.
+    required: false
+    default: "15158332"
 runs:
   using: composite
   steps:
@@ -14,6 +18,7 @@ runs:
       env:
         DISCORD_WEBHOOK_URL: ${{ inputs.webhook-url }}
         NOTIFICATION_TITLE: ${{ inputs.title }}
+        NOTIFICATION_COLOR: ${{ inputs.color }}
         REPOSITORY: ${{ github.repository }}
         BRANCH: ${{ github.ref_name }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -25,13 +30,14 @@ runs:
 
         payload=$(jq -n \
           --arg title "$NOTIFICATION_TITLE" \
+          --argjson color "$NOTIFICATION_COLOR" \
           --arg run_url "$RUN_URL" \
           --arg repository "$REPOSITORY" \
           --arg branch "$BRANCH" \
           '{embeds: [{
             title: $title,
             description: ("See " + $run_url),
-            color: 15158332,
+            color: $color,
             fields: [
               {name: "Repository", value: ("`" + $repository + "`"), inline: true},
               {name: "Branch", value: ("`" + $branch + "`"), inline: true}
