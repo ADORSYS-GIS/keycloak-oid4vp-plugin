@@ -11,7 +11,7 @@ Use this prompt from a checkout of `ADORSYS-GIS/keycloak-oid4vp-plugin` to asses
 - EUDIPLO change scope: `apps/backend`
 - Plugin under review: the current checkout of this repository
 
-Use GitHub access or Git to retrieve the baseline and candidate revisions. Record both full SHAs. If the baseline cannot be found, is not an ancestor of the candidate, or the relevant source is unavailable, stop the affected analysis and report the limitation; do not silently choose a different range. Do not modify either checkout or advance `baseline.sha`.
+Use GitHub access or Git to retrieve the baseline and candidate revisions. Record both full SHAs. If the baseline cannot be found, is not an ancestor of the candidate, or the relevant source is unavailable, stop the affected analysis and report the limitation; do not silently choose a different range. Do not modify either checkout or advance `baseline.sha` unless a later runtime instruction explicitly authorizes it.
 
 ## Review Steps
 
@@ -51,4 +51,4 @@ Avoid repeating every changed path in the narrative; link the full compare and c
 
 ## Cadence
 
-Run this review weekly against the latest EUDIPLO `main`. Keep the baseline unchanged until the team has reviewed and recorded the report. Once the range has been reviewed, update `baseline.sha` to the reviewed candidate SHA in a separate change so the next review starts there.
+Run this review weekly against the latest EUDIPLO `main`. Keep the baseline unchanged until the team has reviewed and approved the report. When explicitly authorized by the runtime instruction, include the report and candidate SHA update in a pull request so the next review starts from the merged candidate.

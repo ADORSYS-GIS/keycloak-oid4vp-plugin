@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
   issues: write
   pull-requests: write
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  OPENCODE_MODEL: camer-digital/deepseek-v4.1-flash
+  OPENCODE_MODEL: camer-digital/deepseek-v4.1-flash-1017
   OPENCODE_PROVIDER: camer-digital
   OPENCODE_GATEWAY_BASE_URL: https://api.ai.camer.digital/v1
 
@@ -68,6 +68,19 @@ jobs:
       - name: Configure OpenCode
         shell: bash
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            edit_permissions=$(cat <<'JSON'
+          "edit": {
+            "*": "deny",
+            "scripts/eudiplo-compatibility/baseline.sha": "allow",
+            "scripts/eudiplo-compatibility/reports/*.md": "allow"
+          }
+          JSON
+            )
+          else
+            edit_permissions='"edit": "deny"'
+          fi
+
           model_id=${OPENCODE_MODEL#*/}
           config=$(cat <<JSON
           {
@@ -84,11 +97,11 @@ jobs:
             },
             "agent": {
               "eudiplo-review": {
-                "description": "Read-only EUDIPLO compatibility review",
+                "description": "EUDIPLO compatibility review",
                 "mode": "primary",
                 "steps": 8,
                 "permission": {
-                  "edit": "deny",
+                  $edit_permissions,
                   "question": "deny"
                 }
               }
@@ -110,6 +123,23 @@ jobs:
           {
             echo "value<<EUDIPLO_PROMPT_EOF"
             cat scripts/eudiplo-compatibility/prompt.md
+            if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+              cat <<'EOF'
+
+          ## Persist a completed review
+
+          This is a scheduled run. If, and only if, the review is complete and evidence-backed, write the final Markdown report to `scripts/eudiplo-compatibility/reports/<candidate-full-sha>.md` and replace `scripts/eudiplo-compatibility/baseline.sha` with that candidate SHA. Create the reports directory when needed. The report file must begin with `# EUDIPLO Compatibility Review`.
+
+          Do not modify either file when the review is incomplete, reaches the step limit, or has a material uncertainty. The resulting branch and pull request are the human review and approval point for the baseline advance.
+          EOF
+            else
+              cat <<'EOF'
+
+          ## Validation run
+
+          This run validates the workflow on a pull request. Do not modify files or advance the baseline.
+          EOF
+            fi
             echo "EUDIPLO_PROMPT_EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -129,6 +159,7 @@ jobs:
         with:
           webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
           title: EUDIPLO compatibility report is ready
+          color: "3066993"
 
       - name: Notify Discord on workflow failure
         if: failure()
