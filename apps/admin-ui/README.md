@@ -24,5 +24,19 @@ pnpm check
 pnpm dev
 ```
 
+## Browser integration tests
+
+Install the Playwright browser once, then run the EUDI Hub admin-console tests:
+
+```bash
+pnpm exec playwright install chromium
+pnpm test:integration
+```
+
+The test command builds the UI, then runs a Java integration-test harness that uses the same
+Testcontainers Keycloak setup as the backend tests. It starts the container, runs the browser tests,
+and stops the container afterward. The test-only Hub provider runs inside Keycloak, so no EUDI Hub
+service or extra HTTP server is started.
+
 Maven builds package the UI into the plugin JAR. The `@keycloak/keycloak-admin-ui` dependency must
 match `keycloak.version` in the root `pom.xml`.
