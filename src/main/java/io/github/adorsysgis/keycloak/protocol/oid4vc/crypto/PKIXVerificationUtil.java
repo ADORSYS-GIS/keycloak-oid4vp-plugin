@@ -1,5 +1,6 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.crypto;
 
+import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.config.OID4VPConfig;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.trust.TrustAnchorProvider;
 import java.io.ByteArrayInputStream;
 import java.security.GeneralSecurityException;
@@ -9,6 +10,7 @@ import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.CollectionCertStoreParameters;
 import java.security.cert.PKIXBuilderParameters;
+import java.security.cert.PKIXRevocationChecker;
 import java.security.cert.TrustAnchor;
 import java.security.cert.X509CertSelector;
 import java.security.cert.X509Certificate;
@@ -16,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Date;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,8 +33,17 @@ import org.keycloak.common.util.Time;
 public class PKIXVerificationUtil {
 
     private static final int MAX_CHAIN_LENGTH = 5;
+    private static volatile CertificateRevocationPolicy revocationPolicy = CertificateRevocationPolicy.disabled();
 
     private PKIXVerificationUtil() {}
+
+    public static void init(OID4VPConfig config) {
+        revocationPolicy = config.certificateRevocationPolicy();
+    }
+
+    static void setRevocationPolicyForTesting(CertificateRevocationPolicy policy) {
+        revocationPolicy = policy;
+    }
 
     public static X509Certificate[] validateBase64Chain(List<String> certs, TrustAnchorProvider trustAnchorProvider)
             throws VerificationException {
@@ -93,6 +105,15 @@ public class PKIXVerificationUtil {
             Collection<X509Certificate> rootCertificates,
             Collection<X509Certificate> intermediateCertificates)
             throws VerificationException {
+        return validateChain(certs, rootCertificates, intermediateCertificates, revocationPolicy);
+    }
+
+    static X509Certificate[] validateChain(
+            List<X509Certificate> certs,
+            Collection<X509Certificate> rootCertificates,
+            Collection<X509Certificate> intermediateCertificates,
+            CertificateRevocationPolicy policy)
+            throws VerificationException {
         try {
             if (certs == null || certs.isEmpty()) {
                 throw new VerificationException("Certificate chain is empty");
@@ -130,18 +151,37 @@ public class PKIXVerificationUtil {
             targetSelector.setCertificate(certs.getFirst());
 
             PKIXBuilderParameters params = new PKIXBuilderParameters(trustAnchors, targetSelector);
-            // TODO: Revocation checking is currently disabled to avoid blocking network I/O during validation.
-            // For production-grade revocation, set to true and configure a PKIXRevocationChecker or
-            // provide a CRL cert store via params.addCertStore().
+            // Revocation is opt-in because CRL validation performs bounded network I/O.
             params.setRevocationEnabled(false);
             // Sync with Keycloak offset time for testing (and production time consistency)
             params.setDate(new Date(Time.currentTimeMillis()));
             params.addCertStore(CertStore.getInstance("Collection", new CollectionCertStoreParameters(store)));
 
+            CertPathBuilder pathBuilder = CertPathBuilder.getInstance("PKIX");
+            if (policy.enabled()) {
+                // Establish trust before following certificate-controlled CRL URLs.
+                pathBuilder.build(params);
+
+                Set<X509Certificate> certificatesToCheck = new LinkedHashSet<>(certs);
+                certificatesToCheck.addAll(
+                        Optional.ofNullable(intermediateCertificates).orElse(List.of()));
+                certificatesToCheck = certificatesToCheck.stream()
+                        .filter(certificate -> rootCertificates.stream().noneMatch(certificate::equals))
+                        .collect(Collectors.toCollection(LinkedHashSet::new));
+                Collection<java.security.cert.X509CRL> crls =
+                        CrlDistributionPointFetcher.fetch(certificatesToCheck, policy);
+                params.addCertStore(CertStore.getInstance("Collection", new CollectionCertStoreParameters(crls)));
+                params.setRevocationEnabled(true);
+                PKIXRevocationChecker checker = (PKIXRevocationChecker) pathBuilder.getRevocationChecker();
+                checker.setOptions(
+                        EnumSet.of(PKIXRevocationChecker.Option.PREFER_CRLS, PKIXRevocationChecker.Option.NO_FALLBACK));
+                params.addCertPathChecker(checker);
+            }
+
             // The PKIX path builder enforces the remaining constraints (signatures, basic
             // constraints, key usage, validity of bridged certificates) along the path it
             // builds, so no separate validation run is needed afterwards.
-            CertPathBuilder.getInstance("PKIX").build(params).getCertPath();
+            pathBuilder.build(params).getCertPath();
 
             return certs.toArray(new X509Certificate[0]);
         } catch (VerificationException e) {
