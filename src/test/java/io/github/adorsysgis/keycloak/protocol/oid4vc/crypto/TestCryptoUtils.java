@@ -1,21 +1,27 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.crypto;
 
+import java.io.IOException;
 import java.math.BigInteger;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.PublicKey;
 import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
+import java.util.Base64;
 import java.util.Date;
 import javax.security.auth.x500.X500Principal;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.BasicConstraints;
 import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.KeyUsage;
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.jcajce.JcaX500NameUtil;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter;
 import org.bouncycastle.operator.ContentSigner;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 import org.keycloak.common.util.BouncyIntegration;
 import org.keycloak.crypto.KeyType;
 
@@ -40,6 +46,21 @@ public class TestCryptoUtils {
         KeyPairGenerator kpg = KeyPairGenerator.getInstance(KeyType.EC);
         kpg.initialize(new ECGenParameterSpec(curveName));
         return kpg.generateKeyPair();
+    }
+
+    /** Parses a PEM-encoded PKCS#10 certificate signing request. */
+    public static PKCS10CertificationRequest parseCsr(String csrPem) throws IOException {
+        String base64 = csrPem.replace("-----BEGIN CERTIFICATE REQUEST-----", "")
+                .replace("-----END CERTIFICATE REQUEST-----", "")
+                .replaceAll("\\s", "");
+        return new PKCS10CertificationRequest(Base64.getDecoder().decode(base64));
+    }
+
+    /** Returns the public key a PKCS#10 certificate signing request was created for. */
+    public static PublicKey csrPublicKey(PKCS10CertificationRequest csr) throws IOException {
+        return new JcaPEMKeyConverter()
+                .setProvider(BouncyIntegration.PROVIDER)
+                .getPublicKey(SubjectPublicKeyInfo.getInstance(csr.getSubjectPublicKeyInfo()));
     }
 
     public static X509Certificate createSelfSignedCaCert(KeyPair kp) throws Exception {

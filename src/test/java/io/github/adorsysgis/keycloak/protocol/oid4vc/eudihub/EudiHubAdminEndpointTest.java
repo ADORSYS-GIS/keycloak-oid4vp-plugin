@@ -1,17 +1,22 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.BaseKeycloakTest;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.EudiHubClientProvider.DownloadResponse;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.EudiHubService.HubClient;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.Environment;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.Organization;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.OrganizationsResponse;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.authenticator.OID4VPAuthenticatorFactory;
 import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.WebApplicationException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -32,12 +37,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.keycloak.OAuth2Constants;
+import org.keycloak.OAuthErrorException;
 import org.keycloak.admin.client.resource.RealmResource;
 import org.keycloak.common.util.KeycloakUriBuilder;
 import org.keycloak.representations.idm.AuthenticationExecutionInfoRepresentation;
 import org.keycloak.representations.idm.AuthenticationExecutionRepresentation;
 import org.keycloak.representations.idm.AuthenticatorConfigRepresentation;
 import org.keycloak.representations.idm.CredentialRepresentation;
+import org.keycloak.representations.idm.OAuth2ErrorRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
 import org.keycloak.util.JsonSerialization;
 
@@ -46,6 +53,7 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
 
     private static final String AUTH_CONFIG_ID = "oid4vp-auth-config-id";
     private static final String OID4VP_AUTH_FLOW = "oid4vp auth";
+    private static final String REALM_WITHOUT_OID4VP_FLOW = "master";
     private static final String ACCESS_CERTIFICATE_CONFIG_KEY = "accessCertificate";
 
     @Test
@@ -122,7 +130,7 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
 
             assertEquals(HttpStatus.SC_OK, result.status());
             String certificate = result.body().path("accessCertificate").asText();
-            assertTrue(!certificate.isBlank());
+            assertFalse(certificate.isBlank());
             AuthenticatorConfigRepresentation updated = authenticatorConfig();
             assertEquals(certificate, updated.getConfig().get(ACCESS_CERTIFICATE_CONFIG_KEY));
             assertEquals(
@@ -150,7 +158,7 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
 
             assertEquals(HttpStatus.SC_OK, result.status());
             String certificate = result.body().path("accessCertificate").asText();
-            assertTrue(!certificate.isBlank());
+            assertFalse(certificate.isBlank());
             assertEquals(certificate, authenticatorConfig().getConfig().get(ACCESS_CERTIFICATE_CONFIG_KEY));
             assertEquals("Existing Stub Certificate", result.body().path("name").asText());
         } finally {
@@ -170,10 +178,40 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
                         "supportUri", "https://support.example.test",
                         "name", "Unavailable Hub"));
 
+        OAuth2ErrorRepresentation error = result.error();
         assertEquals(HttpStatus.SC_SERVICE_UNAVAILABLE, result.status());
-        assertEquals("server_error", result.body().path("error").asText());
+        assertEquals(OAuthErrorException.SERVER_ERROR, error.getError());
+        assertEquals("Stub Hub unavailable", error.getErrorDescription());
+        assertEquals(originalConfig, authenticatorConfig().getConfig());
+    }
+
+    @Test
+    void rejectsACertificateThatDoesNotMatchTheSigningKey() throws Exception {
+        Map<String, String> originalConfig = authenticatorConfigContents();
+        HttpResult result = post(
+                "access-certificate",
+                certificateRequest("mismatched-certificate-" + UUID.randomUUID(), "Mismatched Certificate"));
+
+        OAuth2ErrorRepresentation error = result.error();
+        assertEquals(HttpStatus.SC_BAD_GATEWAY, result.status());
+        assertEquals(OAuthErrorException.SERVER_ERROR, error.getError());
+        assertEquals("The access certificate does not match the OpenID4VP signing key.", error.getErrorDescription());
+        assertEquals(originalConfig, authenticatorConfig().getConfig());
+    }
+
+    @Test
+    void rejectsAMalformedCertificateFromTheHub() throws Exception {
+        Map<String, String> originalConfig = authenticatorConfigContents();
+        HttpResult result = post(
+                "access-certificate",
+                certificateRequest("malformed-certificate-" + UUID.randomUUID(), "Malformed Certificate"));
+
+        OAuth2ErrorRepresentation error = result.error();
+        assertEquals(HttpStatus.SC_BAD_GATEWAY, result.status());
+        assertEquals(OAuthErrorException.SERVER_ERROR, error.getError());
         assertEquals(
-                "Stub Hub unavailable", result.body().path("error_description").asText());
+                "The EUDI Hub returned an access certificate that is not a valid X.509 certificate.",
+                error.getErrorDescription());
         assertEquals(originalConfig, authenticatorConfig().getConfig());
     }
 
@@ -183,11 +221,10 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
         HttpResult result =
                 post("access-certificate", certificateRequest("duplicate-no-match-" + UUID.randomUUID(), "No Match"));
 
+        OAuth2ErrorRepresentation error = result.error();
         assertEquals(HttpStatus.SC_CONFLICT, result.status());
-        assertEquals("server_error", result.body().path("error").asText());
-        assertEquals(
-                "The Hub already has a certificate for this key",
-                result.body().path("error_description").asText());
+        assertEquals(OAuthErrorException.SERVER_ERROR, error.getError());
+        assertEquals("The Hub already has a certificate for this key", error.getErrorDescription());
         assertEquals(originalConfig, authenticatorConfig().getConfig());
     }
 
@@ -199,9 +236,13 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
                 "access-certificate",
                 certificateRequest(tokenPrefix + UUID.randomUUID(), "Invalid Existing Certificate"));
 
+        OAuth2ErrorRepresentation error = result.error();
         assertEquals(HttpStatus.SC_CONFLICT, result.status());
-        assertEquals("server_error", result.body().path("error").asText());
-        assertTrue(result.body().path("error_description").asText().contains("status: " + status));
+        assertEquals(OAuthErrorException.SERVER_ERROR, error.getError());
+        assertEquals(
+                "The EUDI Hub already has a certificate for the current OpenID4VP signing key that is not valid (status: %s); rotate the signing key and request again."
+                        .formatted(status),
+                error.getErrorDescription());
         assertEquals(originalConfig, authenticatorConfig().getConfig());
     }
 
@@ -212,44 +253,106 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
                 "access-certificate",
                 certificateRequest("duplicate-malformed-" + UUID.randomUUID(), "Malformed Existing Certificate"));
 
+        OAuth2ErrorRepresentation error = result.error();
         assertEquals(HttpStatus.SC_CONFLICT, result.status());
-        assertEquals("server_error", result.body().path("error").asText());
-        assertEquals(
-                "The Hub already has a certificate for this key",
-                result.body().path("error_description").asText());
+        assertEquals(OAuthErrorException.SERVER_ERROR, error.getError());
+        assertEquals("The Hub already has a certificate for this key", error.getErrorDescription());
         assertEquals(originalConfig, authenticatorConfig().getConfig());
     }
 
     @Test
     void createsAuthenticatorConfigWhenTheFlowExecutionHasNone() throws Exception {
-        String executionId = addConfiglessAuthenticatorExecution();
+        // The plugin auto-creates this flow with a single, configless OpenID4VP execution.
+        List<AuthenticationExecutionInfoRepresentation> executions =
+                realm(TEST_REALM_V2_NAME).flows().getExecutions(OID4VP_AUTH_FLOW);
+        assertEquals(1, executions.size());
+        AuthenticationExecutionInfoRepresentation execution = executions.getFirst();
+        assertEquals(OID4VPAuthenticatorFactory.PROVIDER_ID, execution.getProviderId());
+        assertNull(execution.getAuthenticationConfig());
+
         try {
-            AuthenticationExecutionInfoRepresentation execution =
-                    realm().flows().getExecutions(OID4VP_AUTH_FLOW).stream()
-                            .filter(candidate -> executionId.equals(candidate.getId()))
-                            .findFirst()
-                            .orElseThrow();
-            assertNull(execution.getAuthenticationConfig());
-
-            // Make the configless execution the first OpenID4VP authenticator selected by the endpoint.
-            execution.setPriority(Integer.MIN_VALUE);
-            realm().flows().updateExecutions(OID4VP_AUTH_FLOW, execution);
-
-            HttpResult result = post(
+            HttpResult result = postToRealm(
+                    TEST_REALM_V2_NAME,
                     "access-certificate",
                     certificateRequest("create-no-config-" + UUID.randomUUID(), "New Authenticator Config"));
 
-            assertEquals(HttpStatus.SC_OK, result.status());
+            assertEquals(HttpStatus.SC_OK, result.status(), result.body().toString());
             String createdCertificate = result.body().path("accessCertificate").asText();
             AuthenticationExecutionRepresentation updatedExecution =
-                    realm().flows().getExecution(executionId);
+                    realm(TEST_REALM_V2_NAME).flows().getExecution(execution.getId());
             assertNotNull(updatedExecution.getAuthenticatorConfig());
             AuthenticatorConfigRepresentation createdConfig =
-                    realm().flows().getAuthenticatorConfig(updatedExecution.getAuthenticatorConfig());
+                    realm(TEST_REALM_V2_NAME).flows().getAuthenticatorConfig(updatedExecution.getAuthenticatorConfig());
             assertEquals(createdCertificate, createdConfig.getConfig().get(ACCESS_CERTIFICATE_CONFIG_KEY));
+        } finally {
+            String configId = realm(TEST_REALM_V2_NAME)
+                    .flows()
+                    .getExecution(execution.getId())
+                    .getAuthenticatorConfig();
+            if (configId != null) {
+                realm(TEST_REALM_V2_NAME).flows().removeAuthenticatorConfig(configId);
+            }
+        }
+    }
+
+    @Test
+    void rejectsFlowsWithMultipleOpenId4VpExecutions() throws Exception {
+        String executionId = addConfiglessAuthenticatorExecution();
+        try {
+            HttpResult result = post(
+                    "access-certificate",
+                    certificateRequest("create-ambiguous-" + UUID.randomUUID(), "Ambiguous Flow"));
+
+            OAuth2ErrorRepresentation error = result.error();
+            assertEquals(HttpStatus.SC_CONFLICT, result.status());
+            assertEquals(OAuthErrorException.SERVER_ERROR, error.getError());
+            assertEquals(
+                    "The 'oid4vp auth' flow must contain exactly one OpenID4VP authenticator.",
+                    error.getErrorDescription());
         } finally {
             removeExecutionAndAuthenticatorConfig(executionId);
         }
+    }
+
+    @Test
+    void acceptsAHubCertificateResponseAtTheSizeLimit() {
+        byte[] payload = new byte[HubClient.MAX_CERTIFICATE_RESPONSE_BYTES];
+
+        assertArrayEquals(payload, HubClient.certificatePayload(new DownloadResponse(200, payload)));
+    }
+
+    @Test
+    void rejectsAHubCertificateResponseAboveTheSizeLimit() {
+        byte[] payload = new byte[HubClient.MAX_CERTIFICATE_RESPONSE_BYTES + 1];
+
+        WebApplicationException exception = assertThrows(
+                WebApplicationException.class, () -> HubClient.certificatePayload(new DownloadResponse(200, payload)));
+
+        assertEquals(HttpStatus.SC_BAD_GATEWAY, exception.getResponse().getStatus());
+        OAuth2ErrorRepresentation error =
+                (OAuth2ErrorRepresentation) exception.getResponse().getEntity();
+        assertEquals("The EUDI Hub returned a certificate response that is too large.", error.getErrorDescription());
+    }
+
+    @Test
+    void doesNotRequestACertificateWhenTheRealmHasNoOpenId4VpFlow() throws Exception {
+        assertFalse(
+                realm(REALM_WITHOUT_OID4VP_FLOW).flows().getFlows().stream()
+                        .anyMatch(flow -> OID4VP_AUTH_FLOW.equals(flow.getAlias())),
+                "The test realm must not have an 'oid4vp auth' flow");
+
+        // This token makes the Hub request fail with a 503, so a 409 proves the endpoint rejected the
+        // request before calling requestAccessCertificate.
+        HttpResult result = postToRealm(
+                REALM_WITHOUT_OID4VP_FLOW,
+                "access-certificate",
+                certificateRequest("upstream-failure-" + UUID.randomUUID(), "No Flow"),
+                adminToken());
+
+        OAuth2ErrorRepresentation error = result.error();
+        assertEquals(HttpStatus.SC_CONFLICT, result.status());
+        assertEquals(OAuthErrorException.SERVER_ERROR, error.getError());
+        assertEquals("The realm has no 'oid4vp auth' flow.", error.getErrorDescription());
     }
 
     private HttpResult post(String operation, Object body) throws IOException {
@@ -257,7 +360,16 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
     }
 
     private HttpResult post(String operation, Object body, String accessToken) throws IOException {
-        HttpPost request = new HttpPost(adminEndpoint(operation));
+        return postToRealm(TEST_REALM_NAME, operation, body, accessToken);
+    }
+
+    private HttpResult postToRealm(String realmName, String operation, Object body) throws IOException {
+        return postToRealm(realmName, operation, body, adminToken());
+    }
+
+    private HttpResult postToRealm(String realmName, String operation, Object body, String accessToken)
+            throws IOException {
+        HttpPost request = new HttpPost(adminEndpoint(realmName, operation));
         request.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
         request.setHeader(HttpHeaders.ACCEPT, ContentType.APPLICATION_JSON.getMimeType());
         request.setEntity(
@@ -269,10 +381,10 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
         }
     }
 
-    private String adminEndpoint(String operation) {
+    private String adminEndpoint(String realmName, String operation) {
         return KeycloakUriBuilder.fromUri(keycloak.getAuthServerUrl())
                 .path("admin/realms/{realm}/eudi-hub/{operation}")
-                .build(TEST_REALM_NAME, operation)
+                .build(realmName, operation)
                 .toString();
     }
 
@@ -281,7 +393,11 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
     }
 
     private RealmResource realm() {
-        return keycloak.getKeycloakAdminClient().realm(TEST_REALM_NAME);
+        return realm(TEST_REALM_NAME);
+    }
+
+    private RealmResource realm(String realmName) {
+        return keycloak.getKeycloakAdminClient().realm(realmName);
     }
 
     private AuthenticatorConfigRepresentation authenticatorConfig() {
@@ -336,7 +452,10 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
     }
 
     private void deleteUnprivilegedAdmin(UnprivilegedAdmin user) {
-        keycloak.getKeycloakAdminClient().realm("master").users().delete(user.id());
+        try (var response =
+                keycloak.getKeycloakAdminClient().realm("master").users().delete(user.id())) {
+            assertEquals(HttpStatus.SC_NO_CONTENT, response.getStatus());
+        }
     }
 
     private String addConfiglessAuthenticatorExecution() {
@@ -379,5 +498,9 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
         realm().flows().updateAuthenticatorConfig(config.getId(), config);
     }
 
-    private record HttpResult(int status, JsonNode body) {}
+    private record HttpResult(int status, JsonNode body) {
+        OAuth2ErrorRepresentation error() throws IOException {
+            return JsonSerialization.mapper.treeToValue(body, OAuth2ErrorRepresentation.class);
+        }
+    }
 }

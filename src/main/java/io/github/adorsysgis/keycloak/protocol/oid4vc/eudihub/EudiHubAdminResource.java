@@ -15,6 +15,7 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.jboss.logging.Logger;
@@ -80,6 +81,8 @@ public class EudiHubAdminResource {
             throw badRequest("The organization ID is required.");
         }
 
+        AuthenticationExecutionModel execution = resolveAuthenticatorExecution();
+
         logger.debugf(
                 "Requesting EUDI Hub access certificate for organization %s in the %s environment",
                 request.organizationId(), request.environment());
@@ -97,16 +100,16 @@ public class EudiHubAdminResource {
         }
 
         logger.debug("EUDI Hub returned an access certificate; storing it in the OpenID4VP authenticator");
-        configureAccessCertificate(result.accessCertificate());
+        configureAccessCertificate(execution, result.accessCertificate());
 
         return Response.ok(result).build();
     }
 
     /**
-     * Overrides the {@code accessCertificate} of the OpenID4VP authenticator in the realm's
-     * {@code oid4vp auth} flow, creating and attaching an authenticator configuration when needed.
+     * Resolves the OpenID4VP authenticator in the realm's {@code oid4vp auth} flow before any
+     * certificate is requested, so the Hub is not asked for a certificate that cannot be stored.
      */
-    private void configureAccessCertificate(String certificate) {
+    private AuthenticationExecutionModel resolveAuthenticatorExecution() {
         AuthenticationFlowModel flow = realm.getFlowByAlias(OID4VPUserAuthEndpointBase.OID4VP_AUTH_FLOW);
         if (flow == null) {
             throw new WebApplicationException(error(
@@ -115,14 +118,24 @@ public class EudiHubAdminResource {
                     "The realm has no 'oid4vp auth' flow."));
         }
 
-        AuthenticationExecutionModel execution = realm.getAuthenticationExecutionsStream(flow.getId())
+        List<AuthenticationExecutionModel> executions = realm.getAuthenticationExecutionsStream(flow.getId())
                 .filter(candidate -> OID4VPAuthenticatorFactory.PROVIDER_ID.equals(candidate.getAuthenticator()))
-                .findFirst()
-                .orElseThrow(() -> new WebApplicationException(error(
-                        Response.Status.CONFLICT,
-                        OAuthErrorException.SERVER_ERROR,
-                        "The 'oid4vp auth' flow has no OpenID4VP authenticator.")));
+                .toList();
+        if (executions.size() != 1) {
+            throw new WebApplicationException(error(
+                    Response.Status.CONFLICT,
+                    OAuthErrorException.SERVER_ERROR,
+                    "The 'oid4vp auth' flow must contain exactly one OpenID4VP authenticator."));
+        }
 
+        return executions.getFirst();
+    }
+
+    /**
+     * Overrides the {@code accessCertificate} of the OpenID4VP authenticator in the realm's
+     * {@code oid4vp auth} flow, creating and attaching an authenticator configuration when needed.
+     */
+    private void configureAccessCertificate(AuthenticationExecutionModel execution, String certificate) {
         AuthenticatorConfigModel config = Optional.ofNullable(execution.getAuthenticatorConfig())
                 .map(realm::getAuthenticatorConfigById)
                 .orElse(null);

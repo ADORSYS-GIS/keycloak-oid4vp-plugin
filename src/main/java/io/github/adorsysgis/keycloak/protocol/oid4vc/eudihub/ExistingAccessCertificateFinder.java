@@ -2,12 +2,11 @@ package io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub;
 
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.ExistingCertificate;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.AccessCertificate;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.trust.CertificateUtil;
 import jakarta.ws.rs.WebApplicationException;
-import java.io.ByteArrayInputStream;
+import java.security.PublicKey;
 import java.security.cert.CertificateException;
-import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.jboss.logging.Logger;
@@ -42,7 +41,7 @@ final class ExistingAccessCertificateFinder {
             return Optional.empty();
         }
 
-        byte[] signingPublicKey = signingKey.getPublicKey().getEncoded();
+        PublicKey signingPublicKey = (PublicKey) signingKey.getPublicKey();
         for (AccessCertificate candidate : certificates) {
             byte[] der;
             try {
@@ -61,12 +60,11 @@ final class ExistingAccessCertificateFinder {
         return Optional.empty();
     }
 
-    private static boolean holdsPublicKey(byte[] der, byte[] publicKey, String certificateId) {
+    private static boolean holdsPublicKey(byte[] der, PublicKey publicKey, String certificateId) {
         try {
-            X509Certificate certificate = (X509Certificate)
-                    CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(der));
-            return Arrays.equals(certificate.getPublicKey().getEncoded(), publicKey);
-        } catch (CertificateException e) {
+            X509Certificate certificate = CertificateUtil.parseCertificate(der);
+            return CertificateUtil.matchesPublicKey(certificate, publicKey);
+        } catch (CertificateException | IllegalArgumentException e) {
             logger.warnf(
                     e, "Could not parse EUDI Hub access certificate %s while checking its public key", certificateId);
             return false;

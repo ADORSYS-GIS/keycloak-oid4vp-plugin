@@ -5,21 +5,19 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.OID4VPUserAuthEndpointBase;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.authenticator.OID4VPAuthenticatorFactory;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.trust.CertificateUtil;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.presentation.AuthorizationChallengeEndpointFactory;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.security.PublicKey;
 import java.security.cert.CertificateException;
-import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
-import java.util.Arrays;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.jboss.logging.Logger;
+import org.keycloak.common.VerificationException;
 import org.keycloak.crypto.KeyUse;
 import org.keycloak.crypto.KeyWrapper;
 import org.keycloak.jose.jws.JWSBuilder;
@@ -96,9 +94,10 @@ public class OID4VCIssuerMetadataProvider extends OID4VCIssuerWellKnownProvider 
 
     /**
      * Builds the signed-metadata certificate header. The OpenID4VP access-certificate attribute, when
-     * enabled, takes precedence and uses that certificate only if it matches the metadata signing key.
-     * Otherwise, the leaf-only attribute can limit {@code x5c} to the signing key's leaf certificate;
-     * when both attributes are disabled, upstream Keycloak's certificate-chain behavior is preserved.
+     * enabled, takes precedence and uses that certificate only if it is currently valid and matches the
+     * metadata signing key. Otherwise, the leaf-only attribute can limit {@code x5c} to the signing
+     * key's leaf certificate; when both attributes are disabled, upstream Keycloak's certificate-chain
+     * behavior is preserved.
      */
     @Override
     public Optional<String> generateSignedMetadata(CredentialIssuer metadata, KeycloakSession session) {
@@ -106,14 +105,18 @@ public class OID4VCIssuerMetadataProvider extends OID4VCIssuerWellKnownProvider 
             Optional<X509Certificate> accessCertificate = configuredOid4vpAccessCertificate();
             if (accessCertificate.isPresent()) {
                 X509Certificate certificate = accessCertificate.get();
-                if (matchesIssuerMetadataSigningKey(certificate, session)) {
+                try {
+                    CertificateUtil.validateAccessCertificate(certificate, issuerMetadataSigningKey(session));
+
                     return OID4VCIssuerWellKnownProviderCopy.generateSignedMetadata(
                             metadata, session, (builder, keyWrapper) -> builder.x5c(List.of(certificate)));
+                } catch (VerificationException e) {
+                    logger.warnf(
+                            e,
+                            "The configured OpenID4VP access certificate cannot be used in realm '%s' (%s); falling back to the next x5c setting",
+                            realm.getName(),
+                            e.getMessage());
                 }
-
-                logger.warnf(
-                        "The configured OpenID4VP access certificate does not match the signed metadata key in realm '%s'; falling back to the next x5c setting",
-                        realm.getName());
             } else {
                 logger.warnf(
                         "Realm attribute %s is enabled but no valid OpenID4VP access certificate is configured in realm '%s'; falling back to the next x5c setting",
@@ -145,43 +148,47 @@ public class OID4VCIssuerMetadataProvider extends OID4VCIssuerWellKnownProvider 
             return Optional.empty();
         }
 
-        String encodedCertificate = realm.getAuthenticationExecutionsStream(flow.getId())
+        List<AuthenticationExecutionModel> executions = realm.getAuthenticationExecutionsStream(flow.getId())
                 .filter(execution -> OID4VPAuthenticatorFactory.PROVIDER_ID.equals(execution.getAuthenticator()))
+                .toList();
+        if (executions.size() > 1) {
+            logger.warnf(
+                    "The 'oid4vp auth' flow in realm '%s' has multiple OpenID4VP authenticators; not advertising an access certificate",
+                    realm.getName());
+            return Optional.empty();
+        }
+
+        String encodedCertificate = executions.stream()
+                .findFirst()
                 .map(AuthenticationExecutionModel::getAuthenticatorConfig)
                 .filter(StringUtil::isNotBlank)
                 .map(realm::getAuthenticatorConfigById)
-                .filter(Objects::nonNull)
                 .map(AuthenticatorConfigModel::getConfig)
-                .filter(Objects::nonNull)
                 .map(config -> config.get(OID4VPAuthenticatorFactory.ACCESS_CERTIFICATE_CONFIG))
                 .filter(StringUtil::isNotBlank)
-                .findFirst()
                 .orElse(null);
         if (StringUtil.isBlank(encodedCertificate)) {
             return Optional.empty();
         }
 
         try {
-            byte[] der = Base64.getDecoder().decode(encodedCertificate);
-            X509Certificate certificate = (X509Certificate)
-                    CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(der));
-            return Optional.of(certificate);
+            return Optional.of(CertificateUtil.parseCertificate(encodedCertificate));
         } catch (IllegalArgumentException | CertificateException e) {
             logger.warnf(e, "Invalid OpenID4VP access certificate configured in realm '%s'", realm.getName());
             return Optional.empty();
         }
     }
 
-    private boolean matchesIssuerMetadataSigningKey(X509Certificate certificate, KeycloakSession session) {
+    private PublicKey issuerMetadataSigningKey(KeycloakSession session) throws VerificationException {
         try {
             String algorithm = OID4VCIssuerWellKnownProviderCopy.getSigningAlgorithm(realm, session);
             KeyWrapper signingKey = session.keys().getActiveKey(realm, KeyUse.SIG, algorithm);
-            return signingKey != null
-                    && signingKey.getPublicKey() instanceof PublicKey publicKey
-                    && Arrays.equals(certificate.getPublicKey().getEncoded(), publicKey.getEncoded());
+            if (signingKey == null || !(signingKey.getPublicKey() instanceof PublicKey publicKey)) {
+                throw new VerificationException("The signed metadata signing key is not available.");
+            }
+            return publicKey;
         } catch (IllegalStateException e) {
-            logger.warnf(e, "Could not determine the signed metadata key for realm '%s'", realm.getName());
-            return false;
+            throw new VerificationException("Could not determine the signed metadata signing key.", e);
         }
     }
 

@@ -1,6 +1,7 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.crypto;
 
 import static io.github.adorsysgis.keycloak.protocol.oid4vc.crypto.ExtendedBCCertificateUtilsProvider.getJcaContentSignerAlg;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.bouncycastle.asn1.ASN1OctetString;
 import org.bouncycastle.asn1.ASN1Sequence;
+import org.bouncycastle.asn1.x500.style.BCStyle;
 import org.bouncycastle.asn1.x509.BasicConstraints;
 import org.bouncycastle.asn1.x509.ExtendedKeyUsage;
 import org.bouncycastle.asn1.x509.Extension;
@@ -23,11 +25,15 @@ import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.GeneralNames;
 import org.bouncycastle.asn1.x509.KeyPurposeId;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder;
+import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.keycloak.common.crypto.CryptoIntegration;
+import org.keycloak.common.util.BouncyIntegration;
+import org.keycloak.crypto.Algorithm;
 import org.keycloak.crypto.JavaAlgorithm;
 
 class ExtendedBCCertificateUtilsProviderTest {
@@ -192,6 +198,31 @@ class ExtendedBCCertificateUtilsProviderTest {
 
         // should throw no exception
         cert.verify(caKeyPair.getPublic());
+    }
+
+    @Test
+    void testGenerateCsr_containsExpectedKeyAndSubjectAndIsSigned() throws Exception {
+        assertValidCsr(subKeyPair, Algorithm.RS256, "rsa-csr");
+        assertValidCsr(
+                TestCryptoUtils.generateECKeyPair(TestCryptoUtils.ECCurves.SECP256R1), Algorithm.ES256, "ec-csr");
+    }
+
+    private static void assertValidCsr(KeyPair keyPair, String algorithm, String commonName) throws Exception {
+        String pem = provider.generateCsr(keyPair.getPrivate(), keyPair.getPublic(), algorithm, commonName);
+
+        assertTrue(pem.startsWith("-----BEGIN CERTIFICATE REQUEST-----"));
+        assertTrue(pem.endsWith("-----END CERTIFICATE REQUEST-----\n"));
+
+        PKCS10CertificationRequest csr = TestCryptoUtils.parseCsr(pem);
+        assertEquals(
+                commonName,
+                csr.getSubject().getRDNs(BCStyle.CN)[0].getFirst().getValue().toString());
+        assertArrayEquals(
+                keyPair.getPublic().getEncoded(),
+                TestCryptoUtils.csrPublicKey(csr).getEncoded());
+        assertTrue(csr.isSignatureValid(new JcaContentVerifierProviderBuilder()
+                .setProvider(BouncyIntegration.PROVIDER)
+                .build(keyPair.getPublic())));
     }
 
     @Test
