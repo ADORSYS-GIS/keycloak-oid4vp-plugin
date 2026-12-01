@@ -44,6 +44,8 @@ import org.jboss.logging.Logger;
 import org.keycloak.OAuth2Constants;
 import org.keycloak.OAuthErrorException;
 import org.keycloak.authentication.AuthenticationProcessor;
+import org.keycloak.cluster.ClusterProvider;
+import org.keycloak.cluster.ExecutionResult;
 import org.keycloak.common.util.KeycloakUriBuilder;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.models.AuthenticatorConfigModel;
@@ -76,6 +78,8 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
     public static final String AUTH_CODE_PATH = "/code";
     public static final String AUTH_REQ_JWT_MEDIA_TYPE = "application/oauth-authz-req+jwt";
     public static final String PROFILE_ID_PARAM = "profile_id";
+    private static final String AUTH_RESPONSE_CLAIM_TASK_PREFIX = "oid4vp-auth-response-claim:";
+    private static final int AUTH_RESPONSE_CLAIM_TASK_TIMEOUT_SECONDS = 30;
 
     private final AuthorizationRequestService authorizationRequestService;
     private final AuthorizationResponseService authorizationResponseService;
@@ -317,84 +321,117 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
             String errorDescription,
             String vpToken,
             String state) {
-        ensureAuthorizationContextIsPending(authorizationContext);
+        claimAuthorizationContext(authorizationContext, authSession, requestId);
 
-        OAuth2ErrorRepresentation walletError = toWalletErrorResponse(error, errorDescription);
-        if (walletError != null) {
-            processWalletErrorResponse(
-                    authorizationContext,
-                    authSession,
-                    requestId,
-                    walletError,
-                    state,
-                    StringUtil.isNotBlank(encryptedResponse) || StringUtil.isNotBlank(vpToken));
-            return walletError;
-        }
-
-        // Validate that response is encrypted if required
-        String ephemeralKey = authorizationContext.getEphemeralKey();
-        boolean expectsEncrypted = StringUtils.isNotBlank(ephemeralKey);
-        boolean hasEncrypted = StringUtils.isNotBlank(encryptedResponse);
-
-        if (expectsEncrypted != hasEncrypted) {
-            throw new BadRequestException(errorResponse(
-                    Response.Status.BAD_REQUEST,
-                    OAuthErrorException.INVALID_REQUEST,
-                    String.format(
-                            "Authorization context expects %s response",
-                            StringUtils.isBlank(encryptedResponse) ? "encrypted" : "unencrypted")));
-        }
-
-        // Decrypt before deciding whether the response is a successful VP response or an OAuth error response.
-        ResponseObject responseObject;
         try {
-            if (hasEncrypted) {
-                JsonNode decryptedPayload = decryptResponse(encryptedResponse, ephemeralKey, authorizationContext);
-                OAuth2ErrorRepresentation decryptedError = toWalletErrorResponse(decryptedPayload);
-                if (decryptedError != null) {
-                    processWalletErrorResponse(
-                            authorizationContext,
-                            authSession,
-                            requestId,
-                            decryptedError,
-                            JsonNodeUtils.textOrNull(decryptedPayload, ResponseObject.STATE_KEY),
-                            decryptedPayload.hasNonNull(ResponseObject.VP_TOKEN_KEY) || StringUtil.isNotBlank(vpToken));
-                    return decryptedError;
-                }
-
-                responseObject = JsonSerialization.mapper.treeToValue(decryptedPayload, ResponseObject.class);
-            } else {
-                responseObject = new ResponseObject(vpToken, state);
+            OAuth2ErrorRepresentation walletError = toWalletErrorResponse(error, errorDescription);
+            if (walletError != null) {
+                processWalletErrorResponse(
+                        authorizationContext,
+                        authSession,
+                        requestId,
+                        walletError,
+                        state,
+                        StringUtil.isNotBlank(encryptedResponse) || StringUtil.isNotBlank(vpToken));
+                return walletError;
             }
 
-            validateResponseState(responseObject.getState(), authorizationContext, requestId);
-        } catch (IllegalArgumentException | IOException e) {
-            throw new BadRequestException(
-                    errorResponse(
-                            Response.Status.BAD_REQUEST,
-                            OAuthErrorException.INVALID_REQUEST,
-                            String.format("Unparseable response params (%s)", e.getMessage())),
-                    e);
+            // Validate that response is encrypted if required
+            String ephemeralKey = authorizationContext.getEphemeralKey();
+            boolean expectsEncrypted = StringUtils.isNotBlank(ephemeralKey);
+            boolean hasEncrypted = StringUtils.isNotBlank(encryptedResponse);
+
+            if (expectsEncrypted != hasEncrypted) {
+                throw new BadRequestException(errorResponse(
+                        Response.Status.BAD_REQUEST,
+                        OAuthErrorException.INVALID_REQUEST,
+                        String.format(
+                                "Authorization context expects %s response",
+                                StringUtils.isBlank(encryptedResponse) ? "encrypted" : "unencrypted")));
+            }
+
+            // Decrypt before deciding whether the response is a successful VP response or an OAuth error response.
+            ResponseObject responseObject;
+            try {
+                if (hasEncrypted) {
+                    JsonNode decryptedPayload = decryptResponse(encryptedResponse, ephemeralKey, authorizationContext);
+                    OAuth2ErrorRepresentation decryptedError = toWalletErrorResponse(decryptedPayload);
+                    if (decryptedError != null) {
+                        processWalletErrorResponse(
+                                authorizationContext,
+                                authSession,
+                                requestId,
+                                decryptedError,
+                                JsonNodeUtils.textOrNull(decryptedPayload, ResponseObject.STATE_KEY),
+                                decryptedPayload.hasNonNull(ResponseObject.VP_TOKEN_KEY)
+                                        || StringUtil.isNotBlank(vpToken));
+                        return decryptedError;
+                    }
+
+                    responseObject = JsonSerialization.mapper.treeToValue(decryptedPayload, ResponseObject.class);
+                } else {
+                    responseObject = new ResponseObject(vpToken, state);
+                }
+
+                validateResponseState(responseObject.getState(), authorizationContext, requestId);
+            } catch (IllegalArgumentException | IOException e) {
+                throw new BadRequestException(
+                        errorResponse(
+                                Response.Status.BAD_REQUEST,
+                                OAuthErrorException.INVALID_REQUEST,
+                                String.format("Unparseable response params (%s)", e.getMessage())),
+                        e);
+            }
+
+            // Call delegate service to process the authorization response
+            AuthenticationProcessor authProcessor = getAuthenticationProcessor();
+            AuthenticatorConfigModel authConfig = getOid4vpAuthenticatorConfig();
+            VerifierConfig config = VerifierConfig.resolve(session, authConfig);
+            AuthenticationProfile profile = config.getProfileConfig().getProfile(authorizationContext.getProfileId());
+
+            authorizationResponseService.processAuthorizationResponse(
+                    responseObject, authorizationContext, authSession, authProcessor, profile);
+            return null;
+        } catch (BadRequestException e) {
+            restorePendingAuthorizationContext(authorizationContext, authSession);
+            throw e;
         }
-
-        // Call delegate service to process the authorization response
-        AuthenticationProcessor authProcessor = getAuthenticationProcessor();
-        AuthenticatorConfigModel authConfig = getOid4vpAuthenticatorConfig();
-        VerifierConfig config = VerifierConfig.resolve(session, authConfig);
-        AuthenticationProfile profile = config.getProfileConfig().getProfile(authorizationContext.getProfileId());
-
-        authorizationResponseService.processAuthorizationResponse(
-                responseObject, authorizationContext, authSession, authProcessor, profile);
-        return null;
     }
 
-    private void ensureAuthorizationContextIsPending(AuthorizationContext authorizationContext) {
-        if (!AuthorizationContextStatus.PENDING.equals(authorizationContext.getStatus())) {
+    private void restorePendingAuthorizationContext(
+            AuthorizationContext authorizationContext, AuthenticationSessionModel authSession) {
+        if (AuthorizationContextStatus.PROCESSING.equals(authorizationContext.getStatus())) {
+            authorizationContext.setStatus(AuthorizationContextStatus.PENDING);
+            new AuthenticationSessionStore(authSession).storeAuthorizationContext(authorizationContext);
+        }
+    }
+
+    private void claimAuthorizationContext(
+            AuthorizationContext authorizationContext, AuthenticationSessionModel authSession, String requestId) {
+        ClusterProvider clusterProvider = session.getProvider(ClusterProvider.class);
+        AuthenticationSessionStore store = new AuthenticationSessionStore(authSession);
+        String taskKey = AUTH_RESPONSE_CLAIM_TASK_PREFIX + realm.getId() + ":" + requestId;
+
+        ExecutionResult<Boolean> claimResult =
+                clusterProvider.executeIfNotExecuted(taskKey, AUTH_RESPONSE_CLAIM_TASK_TIMEOUT_SECONDS, () -> {
+                    AuthorizationContext currentContext = store.getAuthorizationContextByRequestId(requestId);
+                    if (!AuthorizationContextStatus.PENDING.equals(currentContext.getStatus())) {
+                        return false;
+                    }
+
+                    currentContext.setStatus(AuthorizationContextStatus.PROCESSING);
+                    store.storeAuthorizationContext(currentContext);
+                    return true;
+                });
+
+        if (!claimResult.isExecuted() || !Boolean.TRUE.equals(claimResult.getResult())) {
             throw new BadRequestException(errorResponse(
                     Response.Status.BAD_REQUEST,
                     ProcessingError.AUTH_CONTEXT_CLOSED.getErrorString(),
                     "Authorization context is already closed. Cannot process further responses"));
         }
+
+        authorizationContext.setStatus(AuthorizationContextStatus.PROCESSING);
     }
 
     private OAuth2ErrorRepresentation toWalletErrorResponse(String error, String errorDescription) {
