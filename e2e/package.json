@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.6",
     "@types/pngjs": "^6.0.5",
     "jsqr": "^1.4.0",
     "pngjs": "^7.0.0",
