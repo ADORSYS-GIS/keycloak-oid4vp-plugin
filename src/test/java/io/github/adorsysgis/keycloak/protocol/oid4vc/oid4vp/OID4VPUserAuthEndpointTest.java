@@ -27,6 +27,7 @@ import io.github.adorsysgis.keycloak.protocol.oid4vc.mdoc.MdocBaseTest;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.dcql.DcqlQueryGeneratorTest;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.model.RequestObject;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.model.ResponseMode;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.model.ResponseObject;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.model.dcql.Credential;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.model.dto.AuthorizationContext;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.model.dto.AuthorizationContextStatus;
@@ -46,14 +47,22 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.apache.http.HttpHeaders;
 import org.apache.http.HttpResponse;
 import org.apache.http.HttpStatus;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
+import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.client.utils.URIBuilder;
+import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.message.BasicNameValuePair;
+import org.apache.http.util.EntityUtils;
 import org.jboss.resteasy.specimpl.ResteasyUriInfo;
 import org.junit.jupiter.api.Test;
 import org.keycloak.OAuth2Constants;
@@ -650,6 +659,78 @@ public class OID4VPUserAuthEndpointTest extends OID4VPBaseUserAuthEndpointTest {
         assertEquals(
                 "Authorization context is already closed. Cannot process further responses",
                 errorRep.getErrorDescription());
+    }
+
+    @Test
+    public void shouldProcessOnlyOneOfConcurrentAuthorizationResponses() throws Exception {
+        String sdJwt = sdJwtVPTestUtils.requestSdJwtCredential(CREDENTIAL_TYPES_CONFIG_DEFAULT, TEST_USER);
+        AuthorizationContext authContext = requestAuthorizationRequest();
+        RequestObject requestObject = resolveRequestObject(authContext.getAuthorizationRequest());
+        String sdJwtVpToken = sdJwtVPTestUtils.presentSdJwt(
+                sdJwt, requestObject.getNonce(), requestObject.getClientId(), SdJwtVPTestUtils.getUserJwk());
+
+        Map<String, List<String>> vpTokens = new HashMap<>();
+        requestObject
+                .getDcqlQuery()
+                .getCredentials()
+                .forEach(credential -> vpTokens.put(credential.getId(), List.of(sdJwtVpToken)));
+        String vpToken = JsonSerialization.writeValueAsString(vpTokens);
+
+        int requestCount = 8;
+        CountDownLatch ready = new CountDownLatch(requestCount);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(requestCount);
+        try {
+            List<CompletableFuture<Integer>> responses = new java.util.ArrayList<>();
+            for (int i = 0; i < requestCount; i++) {
+                responses.add(CompletableFuture.supplyAsync(
+                        () -> {
+                            ready.countDown();
+                            try {
+                                if (!start.await(10, TimeUnit.SECONDS)) {
+                                    throw new IllegalStateException(
+                                            "Timed out waiting to submit authorization response");
+                                }
+                                try (var client = HttpClientBuilder.create().build()) {
+                                    HttpPost request = new HttpPost(requestObject.getResponseUri());
+                                    request.setEntity(new UrlEncodedFormEntity(List.of(
+                                            new BasicNameValuePair(ResponseObject.VP_TOKEN_KEY, vpToken),
+                                            new BasicNameValuePair(
+                                                    ResponseObject.STATE_KEY, requestObject.getState()))));
+                                    try (CloseableHttpResponse response = client.execute(request)) {
+                                        EntityUtils.consume(response.getEntity());
+                                        return response.getStatusLine().getStatusCode();
+                                    }
+                                }
+                            } catch (Exception e) {
+                                throw new RuntimeException(e);
+                            }
+                        },
+                        executor));
+            }
+
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            List<Integer> statusCodes =
+                    responses.stream().map(CompletableFuture::join).toList();
+
+            assertEquals(
+                    1,
+                    statusCodes.stream()
+                            .filter(status -> status == HttpStatus.SC_OK)
+                            .count());
+            assertEquals(
+                    requestCount - 1,
+                    statusCodes.stream()
+                            .filter(status -> status == HttpStatus.SC_BAD_REQUEST)
+                            .count());
+        } finally {
+            executor.shutdownNow();
+        }
+
+        HttpResponse statusResponse = fetchAuthenticationStatus(authContext.getTransactionId());
+        AuthorizationContext status = parseAuthorizationContext(statusResponse);
+        assertEquals(AuthorizationContextStatus.SUCCESS, status.getStatus());
     }
 
     @Test
