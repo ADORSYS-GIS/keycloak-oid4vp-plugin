@@ -47,6 +47,43 @@ bin/kc.sh start
 
 For security best practices, self-signed certificates used for OpenID4VP authorization requests are generated with a limited lifespan (default **1 hour**). These certificates are transient and only intended for the duration of the authentication session.
 
+== Certificate revocation checking
+
+PKIX certificate revocation checking is disabled by default so offline deployments do not acquire new network dependencies. When enabled, the plugin validates CRLs advertised through HTTP or HTTPS CRL distribution points for mDoc issuer certificates and Status List JWT signing certificates.
+
+The policy is fail-closed: a missing, unreachable, malformed, or invalid CRL rejects the certificate chain. OCSP is not used. Successful CRLs are cached for the configured lifespan to avoid repeated network calls during authentication.
+
+[cols="1,1,2"]
+|===
+|Property |Default |Description
+
+|`certificate-revocation-enabled`
+|`false`
+|Enable CRL validation for PKIX certificate chains.
+
+|`certificate-revocation-connect-timeout-millis`
+|`2000`
+|Maximum time to establish a CRL connection.
+
+|`certificate-revocation-read-timeout-millis`
+|`2000`
+|Maximum time waiting for CRL data.
+
+|`certificate-revocation-cache-lifespan-seconds`
+|`300`
+|Maximum time a successfully downloaded CRL is reused.
+|===
+
+Configure the properties under the `oid4vp-auth` realm resource provider:
+
+[source,properties]
+----
+spi-realm-restapi-extension-oid4vp-auth-certificate-revocation-enabled=true
+spi-realm-restapi-extension-oid4vp-auth-certificate-revocation-connect-timeout-millis=2000
+spi-realm-restapi-extension-oid4vp-auth-certificate-revocation-read-timeout-millis=2000
+spi-realm-restapi-extension-oid4vp-auth-certificate-revocation-cache-lifespan-seconds=300
+----
+
 == Error response verbosity
 
 By default, this plugin returns generic client-safe error descriptions (recommended). To return more detailed
