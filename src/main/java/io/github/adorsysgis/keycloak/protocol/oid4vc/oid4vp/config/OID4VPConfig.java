@@ -1,5 +1,6 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.config;
 
+import io.github.adorsysgis.keycloak.protocol.oid4vc.crypto.CertificateRevocationPolicy;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.crypto.ExtendedCertificateUtils;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.OID4VPUserAuthEndpointFactory;
 import java.util.Arrays;
@@ -32,9 +33,18 @@ public final class OID4VPConfig {
      */
     public static final String CACHE_MAX_SIZE_CONFIG = "cache-max-size";
 
+    public static final String CERTIFICATE_REVOCATION_ENABLED_CONFIG = "certificate-revocation-enabled";
+    public static final String CERTIFICATE_REVOCATION_CONNECT_TIMEOUT_MILLIS_CONFIG =
+            "certificate-revocation-connect-timeout-millis";
+    public static final String CERTIFICATE_REVOCATION_READ_TIMEOUT_MILLIS_CONFIG =
+            "certificate-revocation-read-timeout-millis";
+    public static final String CERTIFICATE_REVOCATION_CACHE_LIFESPAN_SECONDS_CONFIG =
+            "certificate-revocation-cache-lifespan-seconds";
+
     private final boolean verboseErrors;
     private final int certificateCacheMaxSize;
     private final List<String> autoCreateAuthFlowRealms;
+    private final CertificateRevocationPolicy certificateRevocationPolicy;
 
     public OID4VPConfig(Config.Scope config) {
         this.autoCreateAuthFlowRealms = config == null ? List.of() : parseRealmList(config.get(MANAGED_REALMS_CONFIG));
@@ -42,6 +52,20 @@ public final class OID4VPConfig {
         this.certificateCacheMaxSize = config == null
                 ? ExtendedCertificateUtils.DEFAULT_MAX_CACHE_SIZE
                 : config.getInt(CACHE_MAX_SIZE_CONFIG, ExtendedCertificateUtils.DEFAULT_MAX_CACHE_SIZE);
+        this.certificateRevocationPolicy = new CertificateRevocationPolicy(
+                config != null && config.getBoolean(CERTIFICATE_REVOCATION_ENABLED_CONFIG, false),
+                configuredInt(
+                        config,
+                        CERTIFICATE_REVOCATION_CONNECT_TIMEOUT_MILLIS_CONFIG,
+                        CertificateRevocationPolicy.DEFAULT_CONNECT_TIMEOUT_MILLIS),
+                configuredInt(
+                        config,
+                        CERTIFICATE_REVOCATION_READ_TIMEOUT_MILLIS_CONFIG,
+                        CertificateRevocationPolicy.DEFAULT_READ_TIMEOUT_MILLIS),
+                configuredInt(
+                        config,
+                        CERTIFICATE_REVOCATION_CACHE_LIFESPAN_SECONDS_CONFIG,
+                        CertificateRevocationPolicy.DEFAULT_CACHE_LIFESPAN_SECONDS));
     }
 
     /**
@@ -64,6 +88,10 @@ public final class OID4VPConfig {
         return verboseErrors;
     }
 
+    public CertificateRevocationPolicy certificateRevocationPolicy() {
+        return certificateRevocationPolicy;
+    }
+
     private static List<String> parseRealmList(String raw) {
         if (raw == null) {
             return List.of();
@@ -73,5 +101,10 @@ public final class OID4VPConfig {
                 .map(String::trim)
                 .filter(StringUtil::isNotBlank)
                 .toList();
+    }
+
+    private static int configuredInt(Config.Scope config, String key, int defaultValue) {
+        String raw = config == null ? null : config.get(key);
+        return StringUtil.isBlank(raw) ? defaultValue : Integer.parseInt(raw);
     }
 }
