@@ -81,9 +81,9 @@ public class AuthorizationResponseService {
         logger.debug("Processing authorization response for user authentication...");
         AuthenticationSessionStore store = new AuthenticationSessionStore(authSession);
 
-        // A response may be processed only while the authorization context is pending.
-        // SUCCESS and ERROR are both terminal states.
-        if (!AuthorizationContextStatus.PENDING.equals(authContext.getStatus())) {
+        // The endpoint atomically claims a pending context before invoking this service.
+        // Only that claimed request may complete the context.
+        if (!AuthorizationContextStatus.PROCESSING.equals(authContext.getStatus())) {
             throw failWithHttpException(
                     ProcessingError.AUTH_CONTEXT_CLOSED,
                     "Authorization context is already closed. Cannot process further responses",
