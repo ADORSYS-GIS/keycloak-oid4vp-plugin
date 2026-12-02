@@ -63,7 +63,13 @@ final class StubEudiHubClientProvider implements EudiHubClientProvider {
                             ? List.of("https://support.example.test", "https://support-alt.example.test")
                             : List.of("https://support.example.test");
             return json(new OrganizationDetails(
-                    new OrganizationDetails.ContactInformation(supportUris), List.of("sandbox", "live")));
+                    ORGANIZATION_ID,
+                    "Stub Org",
+                    null,
+                    List.of(),
+                    null,
+                    new OrganizationDetails.ContactInformation(supportUris, List.of()),
+                    List.of("sandbox", "live")));
         }
         if (path.endsWith("/access-certificates")) {
             return json(certificatePage(token));

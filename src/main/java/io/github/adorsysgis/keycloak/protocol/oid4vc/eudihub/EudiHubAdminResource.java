@@ -4,10 +4,12 @@ import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.AccessCertifi
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.AccessCertificateResult;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.OrganizationsRequest;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.OrganizationsResponse;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.RegistrationCertificateRequest;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.OID4VPUserAuthEndpointBase;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.authenticator.OID4VPAuthenticatorFactory;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
@@ -103,6 +105,41 @@ public class EudiHubAdminResource {
         configureAccessCertificate(execution, result.accessCertificate());
 
         return Response.ok(result).build();
+    }
+
+    @GET
+    @Path("registration-certificate/targets")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response registrationCertificateTargets() {
+        auth.realm().requireViewRealm();
+        return Response.ok(service.registrationCertificateTargets()).build();
+    }
+
+    @POST
+    @Path("registration-certificate")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response registrationCertificate(RegistrationCertificateRequest request) {
+        auth.realm().requireManageRealm();
+        if (request == null) {
+            throw badRequest("The request body is required.");
+        }
+        if (StringUtil.isBlank(request.token())) {
+            throw badRequest("The portal access token is required.");
+        }
+        if (StringUtil.isBlank(request.organizationId())) {
+            throw badRequest("The organization ID is required.");
+        }
+
+        logger.debugf(
+                "Requesting EUDI Hub %s registration certificate for organization %s in the %s environment",
+                request.type(), request.organizationId(), request.environment());
+
+        try {
+            return Response.ok(service.requestRegistrationCertificate(request)).build();
+        } catch (IllegalArgumentException e) {
+            throw badRequest(e.getMessage(), e);
+        }
     }
 
     /**

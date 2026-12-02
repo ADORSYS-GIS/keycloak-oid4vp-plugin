@@ -46,7 +46,8 @@ final class DefaultEudiHubClientProvider implements EudiHubClientProvider {
         CloseableHttpClient client =
                 session.getProvider(HttpClientProvider.class).getHttpClient();
         HttpGet request = new HttpGet(uri);
-        request.setHeader(HttpHeaders.ACCEPT, "application/pkix-cert, application/octet-stream");
+        request.setHeader(
+                HttpHeaders.ACCEPT, "application/jwt, application/pkix-cert, application/octet-stream, text/plain");
         request.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
 
         try (CloseableHttpResponse response = client.execute(request)) {
