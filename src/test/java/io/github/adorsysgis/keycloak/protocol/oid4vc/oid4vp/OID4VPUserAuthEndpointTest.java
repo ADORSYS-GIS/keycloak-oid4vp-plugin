@@ -42,6 +42,7 @@ import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.HashMap;
@@ -55,6 +56,7 @@ import java.util.concurrent.TimeUnit;
 import org.apache.http.HttpHeaders;
 import org.apache.http.HttpResponse;
 import org.apache.http.HttpStatus;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
@@ -85,6 +87,7 @@ import org.keycloak.util.JsonSerialization;
 public class OID4VPUserAuthEndpointTest extends OID4VPBaseUserAuthEndpointTest {
 
     public static final String VCT_CONFIG_ALT = "https://example.com/vct-alt";
+    private static final int CONCURRENT_RESPONSE_TIMEOUT_SECONDS = 5;
 
     @Test
     public void shouldProduceAuthorizationRequests() throws Exception {
@@ -681,17 +684,24 @@ public class OID4VPUserAuthEndpointTest extends OID4VPBaseUserAuthEndpointTest {
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(requestCount);
         try {
-            List<CompletableFuture<Integer>> responses = new java.util.ArrayList<>();
+            List<CompletableFuture<Integer>> responses = new ArrayList<>();
             for (int i = 0; i < requestCount; i++) {
                 responses.add(CompletableFuture.supplyAsync(
                         () -> {
                             ready.countDown();
                             try {
-                                if (!start.await(10, TimeUnit.SECONDS)) {
+                                if (!start.await(CONCURRENT_RESPONSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                                     throw new IllegalStateException(
                                             "Timed out waiting to submit authorization response");
                                 }
-                                try (var client = HttpClientBuilder.create().build()) {
+                                RequestConfig requestConfig = RequestConfig.custom()
+                                        .setConnectTimeout(CONCURRENT_RESPONSE_TIMEOUT_SECONDS * 1000)
+                                        .setConnectionRequestTimeout(CONCURRENT_RESPONSE_TIMEOUT_SECONDS * 1000)
+                                        .setSocketTimeout(CONCURRENT_RESPONSE_TIMEOUT_SECONDS * 1000)
+                                        .build();
+                                try (var client = HttpClientBuilder.create()
+                                        .setDefaultRequestConfig(requestConfig)
+                                        .build()) {
                                     HttpPost request = new HttpPost(requestObject.getResponseUri());
                                     request.setEntity(new UrlEncodedFormEntity(List.of(
                                             new BasicNameValuePair(ResponseObject.VP_TOKEN_KEY, vpToken),
@@ -709,8 +719,10 @@ public class OID4VPUserAuthEndpointTest extends OID4VPBaseUserAuthEndpointTest {
                         executor));
             }
 
-            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            assertTrue(ready.await(CONCURRENT_RESPONSE_TIMEOUT_SECONDS, TimeUnit.SECONDS));
             start.countDown();
+            CompletableFuture.allOf(responses.toArray(CompletableFuture[]::new))
+                    .get(CONCURRENT_RESPONSE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             List<Integer> statusCodes =
                     responses.stream().map(CompletableFuture::join).toList();
 
