@@ -9,12 +9,10 @@ import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.model.RequestUriMeth
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.model.ResponseMode;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.profile.AuthenticationProfile;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.profile.OID4VPProfileConfig;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.trust.CertificateUtil;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.utils.TransactionDataSupport;
-import java.io.ByteArrayInputStream;
-import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -163,9 +161,7 @@ public class VerifierConfig {
         }
 
         try {
-            byte[] certBytes = Base64.getDecoder().decode(certificate);
-            CertificateFactory cf = CertificateFactory.getInstance("X.509");
-            return (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(certBytes));
+            return CertificateUtil.parseCertificate(certificate);
         } catch (Exception e) {
             throw new IllegalStateException(String.format("Invalid X5C certificate '%s'", certificate), e);
         }
