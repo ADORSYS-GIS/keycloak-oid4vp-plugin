@@ -13,6 +13,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
 public enum ProcessingError {
     AUTH_CONTEXT_CLOSED("auth_context_closed"),
     AUTH_CONTEXT_PROCESSING("auth_context_processing"),
+    INVALID_AUTHORIZATION_RESPONSE("invalid_authorization_response"),
     INVALID_VP_TOKEN("invalid_vp_token"),
     VP_TOKEN_AUTH_ERROR("vp_token_auth_error"),
     WALLET_ERROR("wallet_error");
