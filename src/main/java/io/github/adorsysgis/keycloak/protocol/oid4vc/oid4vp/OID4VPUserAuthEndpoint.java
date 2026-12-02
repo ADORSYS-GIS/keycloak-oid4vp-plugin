@@ -334,7 +334,7 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
                     vpToken,
                     state);
         } catch (BadRequestException e) {
-            restorePendingAuthorizationContext(authorizationContext, authSession);
+            failClaimedAuthorizationContext(authorizationContext, authSession);
             throw e;
         }
     }
@@ -417,10 +417,13 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
         return null;
     }
 
-    private void restorePendingAuthorizationContext(
+    private void failClaimedAuthorizationContext(
             AuthorizationContext authorizationContext, AuthenticationSessionModel authSession) {
         if (AuthorizationContextStatus.PROCESSING.equals(authorizationContext.getStatus())) {
-            authorizationContext.setStatus(AuthorizationContextStatus.PENDING);
+            authorizationContext
+                    .setStatus(AuthorizationContextStatus.ERROR)
+                    .setError(ProcessingError.INVALID_AUTHORIZATION_RESPONSE)
+                    .setErrorDescription("Authorization response could not be processed");
             new AuthenticationSessionStore(authSession).storeAuthorizationContext(authorizationContext);
         }
     }
