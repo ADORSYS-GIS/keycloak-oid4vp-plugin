@@ -264,7 +264,9 @@ public class OID4VPUserAuthEndpointHAIPTest extends OID4VPBaseUserAuthEndpointTe
 
         HttpResponse statusResponse = fetchAuthenticationStatus(authContext.getTransactionId());
         AuthorizationContext statusPayload = parseAuthorizationContext(statusResponse);
-        assertEquals(AuthorizationContextStatus.PENDING, statusPayload.getStatus());
+        assertEquals(AuthorizationContextStatus.ERROR, statusPayload.getStatus());
+        assertEquals(ProcessingError.INVALID_AUTHORIZATION_RESPONSE, statusPayload.getError());
+        assertNull(statusPayload.getAuthorizationCode());
     }
 
     @Test
@@ -286,7 +288,9 @@ public class OID4VPUserAuthEndpointHAIPTest extends OID4VPBaseUserAuthEndpointTe
 
         HttpResponse statusResponse = fetchAuthenticationStatus(authContext.getTransactionId());
         AuthorizationContext statusPayload = parseAuthorizationContext(statusResponse);
-        assertEquals(AuthorizationContextStatus.PENDING, statusPayload.getStatus());
+        assertEquals(AuthorizationContextStatus.ERROR, statusPayload.getStatus());
+        assertEquals(ProcessingError.INVALID_AUTHORIZATION_RESPONSE, statusPayload.getError());
+        assertNull(statusPayload.getAuthorizationCode());
     }
 
     @Test
