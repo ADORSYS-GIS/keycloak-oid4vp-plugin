@@ -848,7 +848,9 @@ public class OID4VPUserAuthEndpointTest extends OID4VPBaseUserAuthEndpointTest {
 
         HttpResponse statusResponse = fetchAuthenticationStatus(authContext.getTransactionId());
         AuthorizationContext statusPayload = parseAuthorizationContext(statusResponse);
-        assertEquals(AuthorizationContextStatus.PENDING, statusPayload.getStatus());
+        assertEquals(AuthorizationContextStatus.ERROR, statusPayload.getStatus());
+        assertEquals(ProcessingError.INVALID_AUTHORIZATION_RESPONSE, statusPayload.getError());
+        assertNull(statusPayload.getAuthorizationCode());
     }
 
     @Test
