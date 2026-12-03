@@ -42,11 +42,13 @@ public class EudiHubAdminResource {
     private final RealmModel realm;
     private final AdminPermissionEvaluator auth;
     private final EudiHubService service;
+    private final RegistrationCertificateTargets registrationCertificateTargets;
 
     public EudiHubAdminResource(RealmModel realm, AdminPermissionEvaluator auth, EudiHubService service) {
         this.realm = realm;
         this.auth = auth;
         this.service = service;
+        this.registrationCertificateTargets = new RegistrationCertificateTargets();
     }
 
     @POST
@@ -103,6 +105,43 @@ public class EudiHubAdminResource {
         configureAccessCertificate(execution, result.accessCertificate());
 
         return Response.ok(result).build();
+    }
+
+    @GET
+    @Path("registration-certificate/targets")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response registrationCertificateTargets() {
+        auth.realm().requireViewRealm();
+        return Response.ok(registrationCertificateTargets.list()).build();
+    }
+
+    @POST
+    @Path("registration-certificate")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response registrationCertificate(RegistrationCertificateRequest request) {
+        auth.realm().requireManageRealm();
+        if (request == null) {
+            throw badRequest("The request body is required.");
+        }
+        if (StringUtil.isBlank(request.token())) {
+            throw badRequest("The portal access token is required.");
+        }
+        if (StringUtil.isBlank(request.organizationId())) {
+            throw badRequest("The organization ID is required.");
+        }
+
+        logger.debugf(
+                "Requesting EUDI Hub %s registration certificate for organization %s in the %s environment",
+                request.type(), request.organizationId(), request.environment());
+
+        try {
+            RegistrationTarget target = registrationCertificateTargets.resolve(request.type(), request.targetId());
+            return Response.ok(service.requestRegistrationCertificate(request, target))
+                    .build();
+        } catch (IllegalArgumentException e) {
+            throw badRequest(e.getMessage(), e);
+        }
     }
 
     /**

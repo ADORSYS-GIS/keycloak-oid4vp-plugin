@@ -13,7 +13,7 @@ public record RegistrationCertificateRequest(
         String token,
         String organizationId,
         String environment,
-        String type,
+        RegistrationKind type,
         String targetId,
         String name,
         String supportUri,
