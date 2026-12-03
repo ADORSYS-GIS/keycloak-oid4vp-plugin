@@ -6,7 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.sun.net.httpserver.HttpServer;
 import java.io.InputStream;
+import java.math.BigInteger;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.cert.CertificateException;
@@ -18,8 +21,20 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.CRLDistPoint;
+import org.bouncycastle.asn1.x509.DistributionPoint;
+import org.bouncycastle.asn1.x509.DistributionPointName;
+import org.bouncycastle.asn1.x509.Extension;
+import org.bouncycastle.asn1.x509.GeneralName;
+import org.bouncycastle.asn1.x509.GeneralNames;
 import org.bouncycastle.asn1.x509.KeyUsage;
+import org.bouncycastle.cert.X509v2CRLBuilder;
+import org.bouncycastle.cert.jcajce.JcaX509CRLConverter;
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -139,6 +154,92 @@ class PKIXVerificationUtilTest {
     @AfterEach
     void tearDown() {
         Time.setOffset(0);
+        CrlDistributionPointFetcher.clearCache();
+    }
+
+    @Test
+    void shouldRejectRevokedLeafAndCacheCrlsWhenEnforcementIsEnabled() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        try (CrlTestServer server = new CrlTestServer(requests)) {
+            RevocationFixture fixture = revocationFixture(server.baseUrl(), true, false);
+            server.serve("/root.crl", fixture.rootCrl().getEncoded());
+            server.serve("/intermediate.crl", fixture.intermediateCrl().getEncoded());
+
+            CertificateRevocationPolicy policy = new CertificateRevocationPolicy(true, 1000, 1000, 60);
+            assertThrows(
+                    VerificationException.class,
+                    () -> PKIXVerificationUtil.validateChain(
+                            List.of(fixture.leaf(), fixture.intermediate()),
+                            List.of(fixture.root()),
+                            List.of(),
+                            policy));
+            assertThrows(
+                    VerificationException.class,
+                    () -> PKIXVerificationUtil.validateChain(
+                            List.of(fixture.leaf(), fixture.intermediate()),
+                            List.of(fixture.root()),
+                            List.of(),
+                            policy));
+
+            assertEquals(2, requests.get());
+        }
+    }
+
+    @Test
+    void shouldRejectRevokedIntermediateWhenEnforcementIsEnabled() throws Exception {
+        try (CrlTestServer server = new CrlTestServer(new AtomicInteger())) {
+            RevocationFixture fixture = revocationFixture(server.baseUrl(), false, true);
+            server.serve("/root.crl", fixture.rootCrl().getEncoded());
+            server.serve("/intermediate.crl", fixture.intermediateCrl().getEncoded());
+
+            assertThrows(
+                    VerificationException.class,
+                    () -> PKIXVerificationUtil.validateChain(
+                            List.of(fixture.leaf()),
+                            List.of(fixture.root()),
+                            List.of(fixture.intermediate()),
+                            new CertificateRevocationPolicy(true, 1000, 1000, 60)));
+        }
+    }
+
+    @Test
+    void shouldFailClosedWhenCrlResponderIsUnavailable() throws Exception {
+        RevocationFixture fixture = revocationFixture("http://127.0.0.1:1", false, false);
+        VerificationException error = assertThrows(
+                VerificationException.class,
+                () -> PKIXVerificationUtil.validateChain(
+                        List.of(fixture.leaf(), fixture.intermediate()),
+                        List.of(fixture.root()),
+                        List.of(),
+                        new CertificateRevocationPolicy(true, 100, 100, 60)));
+        assertEquals("Certificate chain validation failed", error.getMessage());
+    }
+
+    @Test
+    void shouldFailClosedWhenCrlResponderExceedsReadTimeout() throws Exception {
+        try (CrlTestServer server = new CrlTestServer(new AtomicInteger())) {
+            RevocationFixture fixture = revocationFixture(server.baseUrl(), false, false);
+            server.serve("/root.crl", fixture.rootCrl().getEncoded(), 300);
+            server.serve("/intermediate.crl", fixture.intermediateCrl().getEncoded());
+
+            assertThrows(
+                    VerificationException.class,
+                    () -> PKIXVerificationUtil.validateChain(
+                            List.of(fixture.leaf(), fixture.intermediate()),
+                            List.of(fixture.root()),
+                            List.of(),
+                            new CertificateRevocationPolicy(true, 100, 50, 60)));
+        }
+    }
+
+    @Test
+    void shouldKeepOfflineValidationUsableWhenEnforcementIsDisabled() throws Exception {
+        RevocationFixture fixture = revocationFixture("http://127.0.0.1:1", true, true);
+        assertDoesNotThrow(() -> PKIXVerificationUtil.validateChain(
+                List.of(fixture.leaf(), fixture.intermediate()),
+                List.of(fixture.root()),
+                List.of(),
+                CertificateRevocationPolicy.disabled()));
     }
 
     @Test
@@ -416,6 +517,111 @@ class PKIXVerificationUtilTest {
             return new ArrayList<>(cf.generateCertificates(stream).stream()
                     .map(X509Certificate.class::cast)
                     .toList());
+        }
+    }
+
+    private static RevocationFixture revocationFixture(String baseUrl, boolean revokeLeaf, boolean revokeIntermediate)
+            throws Exception {
+        KeyPair rootKey = TestCryptoUtils.generateECKeyPair(TestCryptoUtils.ECCurves.SECP256R1);
+        X509Certificate rootCert = TestCryptoUtils.createSelfSignedCaCert(rootKey);
+        KeyPair intermediateKey = TestCryptoUtils.generateECKeyPair(TestCryptoUtils.ECCurves.SECP256R1);
+        X509Certificate intermediateCert = certificate(
+                intermediateKey, rootKey, rootCert, "CN=Revocation Intermediate", true, baseUrl + "/root.crl");
+        KeyPair leafKey = TestCryptoUtils.generateECKeyPair(TestCryptoUtils.ECCurves.SECP256R1);
+        X509Certificate leafCert = certificate(
+                leafKey, intermediateKey, intermediateCert, "CN=Revocation Leaf", false, baseUrl + "/intermediate.crl");
+        return new RevocationFixture(
+                rootCert,
+                intermediateCert,
+                leafCert,
+                crl(rootCert, rootKey, revokeIntermediate ? intermediateCert.getSerialNumber() : null),
+                crl(intermediateCert, intermediateKey, revokeLeaf ? leafCert.getSerialNumber() : null));
+    }
+
+    private static X509Certificate certificate(
+            KeyPair keyPair, KeyPair issuerKey, X509Certificate issuer, String subject, boolean ca, String crlUrl)
+            throws Exception {
+        Date now = new Date(System.currentTimeMillis() - 60_000);
+        var builder = new JcaX509v3CertificateBuilder(
+                new X500Name(issuer.getSubjectX500Principal().getName()),
+                BigInteger.valueOf(System.nanoTime()).abs(),
+                now,
+                new Date(now.getTime() + 86_400_000),
+                new X500Name(subject),
+                keyPair.getPublic());
+        builder.addExtension(Extension.basicConstraints, true, new org.bouncycastle.asn1.x509.BasicConstraints(ca));
+        builder.addExtension(
+                Extension.keyUsage,
+                true,
+                new KeyUsage(ca ? KeyUsage.keyCertSign | KeyUsage.cRLSign : KeyUsage.digitalSignature));
+        builder.addExtension(Extension.cRLDistributionPoints, false, new CRLDistPoint(new DistributionPoint[] {
+            new DistributionPoint(
+                    new DistributionPointName(
+                            new GeneralNames(new GeneralName(GeneralName.uniformResourceIdentifier, crlUrl))),
+                    null,
+                    null)
+        }));
+        var signer = new JcaContentSignerBuilder("SHA256withECDSA").build(issuerKey.getPrivate());
+        return new org.bouncycastle.cert.jcajce.JcaX509CertificateConverter().getCertificate(builder.build(signer));
+    }
+
+    private static java.security.cert.X509CRL crl(X509Certificate issuer, KeyPair issuerKey, BigInteger revokedSerial)
+            throws Exception {
+        Date now = new Date(System.currentTimeMillis() - 60_000);
+        X509v2CRLBuilder builder = new X509v2CRLBuilder(
+                new X500Name(issuer.getSubjectX500Principal().getName()), now);
+        builder.setNextUpdate(new Date(now.getTime() + 3_600_000));
+        if (revokedSerial != null) {
+            builder.addCRLEntry(revokedSerial, now, 1);
+        }
+        return new JcaX509CRLConverter()
+                .getCRL(builder.build(new JcaContentSignerBuilder("SHA256withECDSA").build(issuerKey.getPrivate())));
+    }
+
+    private record RevocationFixture(
+            X509Certificate root,
+            X509Certificate intermediate,
+            X509Certificate leaf,
+            java.security.cert.X509CRL rootCrl,
+            java.security.cert.X509CRL intermediateCrl) {}
+
+    private static final class CrlTestServer implements AutoCloseable {
+        private final HttpServer server;
+        private final AtomicInteger requests;
+
+        private CrlTestServer(AtomicInteger requests) throws Exception {
+            this.requests = requests;
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.start();
+        }
+
+        String baseUrl() {
+            return "http://127.0.0.1:" + server.getAddress().getPort();
+        }
+
+        void serve(String path, byte[] body) {
+            serve(path, body, 0);
+        }
+
+        void serve(String path, byte[] body, long delayMillis) {
+            server.createContext(path, exchange -> {
+                requests.incrementAndGet();
+                if (delayMillis > 0) {
+                    try {
+                        Thread.sleep(delayMillis);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+        }
+
+        @Override
+        public void close() {
+            server.stop(0);
         }
     }
 }
