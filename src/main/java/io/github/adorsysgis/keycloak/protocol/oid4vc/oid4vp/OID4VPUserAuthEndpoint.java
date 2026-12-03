@@ -44,11 +44,14 @@ import org.jboss.logging.Logger;
 import org.keycloak.OAuth2Constants;
 import org.keycloak.OAuthErrorException;
 import org.keycloak.authentication.AuthenticationProcessor;
+import org.keycloak.cluster.ClusterProvider;
+import org.keycloak.cluster.ExecutionResult;
 import org.keycloak.common.util.KeycloakUriBuilder;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.models.AuthenticatorConfigModel;
 import org.keycloak.models.ClientModel;
 import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.utils.SessionExpiration;
 import org.keycloak.protocol.oidc.utils.PkceUtils;
 import org.keycloak.representations.idm.OAuth2ErrorRepresentation;
 import org.keycloak.services.ErrorPage;
@@ -76,6 +79,7 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
     public static final String AUTH_CODE_PATH = "/code";
     public static final String AUTH_REQ_JWT_MEDIA_TYPE = "application/oauth-authz-req+jwt";
     public static final String PROFILE_ID_PARAM = "profile_id";
+    private static final String AUTH_RESPONSE_CLAIM_TASK_PREFIX = "oid4vp-auth-response-claim:";
 
     private final AuthorizationRequestService authorizationRequestService;
     private final AuthorizationResponseService authorizationResponseService;
@@ -317,8 +321,33 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
             String errorDescription,
             String vpToken,
             String state) {
-        ensureAuthorizationContextIsPending(authorizationContext);
+        claimAuthorizationContext(authorizationContext, authSession, requestId);
 
+        try {
+            return processClaimedAuthorizationResponse(
+                    authorizationContext,
+                    authSession,
+                    requestId,
+                    encryptedResponse,
+                    error,
+                    errorDescription,
+                    vpToken,
+                    state);
+        } catch (BadRequestException e) {
+            failClaimedAuthorizationContext(authorizationContext, authSession);
+            throw e;
+        }
+    }
+
+    private OAuth2ErrorRepresentation processClaimedAuthorizationResponse(
+            AuthorizationContext authorizationContext,
+            AuthenticationSessionModel authSession,
+            String requestId,
+            String encryptedResponse,
+            String error,
+            String errorDescription,
+            String vpToken,
+            String state) {
         OAuth2ErrorRepresentation walletError = toWalletErrorResponse(error, errorDescription);
         if (walletError != null) {
             processWalletErrorResponse(
@@ -388,13 +417,50 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
         return null;
     }
 
-    private void ensureAuthorizationContextIsPending(AuthorizationContext authorizationContext) {
-        if (!AuthorizationContextStatus.PENDING.equals(authorizationContext.getStatus())) {
+    private void failClaimedAuthorizationContext(
+            AuthorizationContext authorizationContext, AuthenticationSessionModel authSession) {
+        if (AuthorizationContextStatus.PROCESSING.equals(authorizationContext.getStatus())) {
+            authorizationContext
+                    .setStatus(AuthorizationContextStatus.ERROR)
+                    .setError(ProcessingError.INVALID_AUTHORIZATION_RESPONSE)
+                    .setErrorDescription("Authorization response could not be processed");
+            new AuthenticationSessionStore(authSession).storeAuthorizationContext(authorizationContext);
+        }
+    }
+
+    private void claimAuthorizationContext(
+            AuthorizationContext authorizationContext, AuthenticationSessionModel authSession, String requestId) {
+        ClusterProvider clusterProvider = session.getProvider(ClusterProvider.class);
+        AuthenticationSessionStore store = new AuthenticationSessionStore(authSession);
+        String taskKey = AUTH_RESPONSE_CLAIM_TASK_PREFIX + realm.getId() + ":" + requestId;
+
+        ExecutionResult<Boolean> claimResult =
+                clusterProvider.executeIfNotExecuted(taskKey, SessionExpiration.getAuthSessionLifespan(realm), () -> {
+                    AuthorizationContext currentContext = store.getAuthorizationContextByRequestId(requestId);
+                    if (!AuthorizationContextStatus.PENDING.equals(currentContext.getStatus())) {
+                        return false;
+                    }
+
+                    currentContext.setStatus(AuthorizationContextStatus.PROCESSING);
+                    store.storeAuthorizationContext(currentContext);
+                    return true;
+                });
+
+        if (!claimResult.isExecuted()) {
+            throw new BadRequestException(errorResponse(
+                    Response.Status.BAD_REQUEST,
+                    ProcessingError.AUTH_CONTEXT_PROCESSING.getErrorString(),
+                    "Authorization response is already being processed"));
+        }
+
+        if (!Boolean.TRUE.equals(claimResult.getResult())) {
             throw new BadRequestException(errorResponse(
                     Response.Status.BAD_REQUEST,
                     ProcessingError.AUTH_CONTEXT_CLOSED.getErrorString(),
                     "Authorization context is already closed. Cannot process further responses"));
         }
+
+        authorizationContext.setStatus(AuthorizationContextStatus.PROCESSING);
     }
 
     private OAuth2ErrorRepresentation toWalletErrorResponse(String error, String errorDescription) {
