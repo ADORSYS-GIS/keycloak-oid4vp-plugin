@@ -13,7 +13,7 @@
         <#if section = "form">
             <div class="dyou-card pf-v5-u-p-lg pf-v5-u-text-align-center">
 
-                <div id="kc-dyou-default">
+                <div id="kc-oid4vp-default">
                     <h1 class="dyou-title pf-v5-u-mt-0 pf-v5-u-mb-md
                                pf-v5-u-font-size-4xl pf-v5-u-font-weight-bold">
                         ${msg('dyouTitle')}
@@ -55,7 +55,7 @@
                 </div>
 
                 <#-- Guide States: heading → text → visual (spinner / check). -->
-                <div id="kc-dyou-loading" class="dyou-status" hidden aria-live="polite">
+                <div id="kc-oid4vp-loading" class="dyou-status" hidden aria-live="polite">
                     <h1 class="dyou-title pf-v5-u-mt-0 pf-v5-u-mb-md
                                pf-v5-u-font-size-4xl pf-v5-u-font-weight-bold">
                         ${msg('dyouLoadingTitle')}
@@ -68,7 +68,7 @@
                     </div>
                 </div>
 
-                <div id="kc-dyou-success" class="dyou-status" hidden aria-live="polite">
+                <div id="kc-oid4vp-success" class="dyou-status" hidden aria-live="polite">
                     <h1 class="dyou-title pf-v5-u-mt-0 pf-v5-u-mb-md
                                pf-v5-u-font-size-4xl pf-v5-u-font-weight-bold">
                         ${msg('dyouSuccessTitle')}
