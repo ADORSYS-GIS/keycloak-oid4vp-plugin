@@ -540,7 +540,9 @@ In that profile, it is typical to use:
 - request-object signature and certificate material (`accessCertificate`, `registrationCertificate`)
 - a custom wallet invocation URL scheme (`openid4vp://`)
 
-== Configure an EUDI Hub access certificate from the admin console
+== Configure EUDI Hub certificates from the admin console
+
+=== Access certificate
 
 For access certificates, the German EUDI Hub supports EC keys only. Use an ES256 (P-256) realm
 signing key for OpenID4VP before requesting the certificate.
@@ -560,9 +562,9 @@ set the target realm attribute `oid4vci.patch_metadata_x5c_to_oid4vp_access_cert
 If the certificate is invalid or does not match the metadata signing key, the certificate or certificate
 chain in the key provider continues to be used.
 
-== Configure EUDI Hub registration certificates from the admin console
+=== Registration certificates
 
-The *Registration certificates* tab on the same EUDI Hub page requests a registration certificate
+The *Registration certificates* tab on the EUDI Hub page requests a registration certificate
 from the German EUDI Hub and stores it for the selected target:
 
 * *Presentation* certificates are stored either in a specific OpenID4VP authentication profile or
