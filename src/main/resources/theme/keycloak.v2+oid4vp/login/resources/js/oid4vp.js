@@ -1,6 +1,50 @@
 // @ts-check
 
 /**
+ * @typedef {"default" | "loading" | "success"} Oid4vpView
+ */
+
+const TRANSITION_DELAY_MS = 1200;
+
+let sameDeviceBound = false;
+
+/**
+ * @param {string} name
+ * @returns {HTMLElement | null}
+ */
+function panel(name) {
+  return document.getElementById(`kc-oid4vp-${name}`);
+}
+
+/**
+ * Show default | loading | success panel. No-op if markup is absent.
+ * Child themes (e.g. d-you) reuse these IDs and only override markup/CSS.
+ *
+ * @param {Oid4vpView} view
+ */
+function showView(view) {
+  for (const name of ["default", "loading", "success"]) {
+    const el = panel(name);
+    if (el) {
+      el.hidden = name !== view;
+    }
+  }
+}
+
+/** @param {number} ms */
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function bindSameDeviceLoading() {
+  if (sameDeviceBound) {
+    return;
+  }
+  sameDeviceBound = true;
+  document
+    .getElementById("kc-oid4vp-link")
+    ?.addEventListener("click", () => showView("loading"));
+}
+
+/**
  * Checks the authentication status periodically.
  *
  * @param {URL} statusUrl
@@ -20,6 +64,8 @@ export async function checkAuthStatus(
   currentRetry = 0,
   maxRetries = 30
 ) {
+  bindSameDeviceLoading();
+
   if (currentRetry >= maxRetries) {
     return console.error("Polling timed out. Please reload to retry.");
   }
@@ -32,11 +78,28 @@ export async function checkAuthStatus(
 
     const data = await response.json();
 
-    if (data.status === "pending") {
+    // pending: waiting for wallet.
+    // in_progress: wallet retrieved the request object.
+    // processing: authorization response is being handled.
+    if (
+      data.status === "pending" ||
+      data.status === "in_progress" ||
+      data.status === "processing"
+    ) {
+      if (data.status === "in_progress" || data.status === "processing") {
+        showView("loading");
+      }
       return setTimeout(
-        () => checkAuthStatus(
-          statusUrl, codeRedemptionUrl, transactionId, codeVerifier, period, 0, maxRetries
-        ),
+        () =>
+          checkAuthStatus(
+            statusUrl,
+            codeRedemptionUrl,
+            transactionId,
+            codeVerifier,
+            period,
+            0,
+            maxRetries
+          ),
         period
       );
     }
@@ -45,16 +108,28 @@ export async function checkAuthStatus(
       return reportError(response.status, data.error_description);
     }
 
-    const authorizationCode = await redeemAuthorizationCode(
-      codeRedemptionUrl, transactionId, codeVerifier
-    );
+    showView("loading");
+    const [authorizationCode] = await Promise.all([
+      redeemAuthorizationCode(codeRedemptionUrl, transactionId, codeVerifier),
+      wait(TRANSITION_DELAY_MS),
+    ]);
+
+    showView("success");
+    await wait(TRANSITION_DELAY_MS);
     submitForm(authorizationCode);
   } catch (error) {
     console.error("Error while polling:", error);
     setTimeout(
-      () => checkAuthStatus(
-        statusUrl, codeRedemptionUrl, transactionId, codeVerifier, period, currentRetry + 1, maxRetries
-      ),
+      () =>
+        checkAuthStatus(
+          statusUrl,
+          codeRedemptionUrl,
+          transactionId,
+          codeVerifier,
+          period,
+          currentRetry + 1,
+          maxRetries
+        ),
       period
     );
   }
@@ -97,7 +172,10 @@ async function redeemAuthorizationCode(url, transactionId, codeVerifier) {
 function submitForm(code) {
   const codeInput = document.getElementById("kc-oid4vp-code-input");
   const form = document.getElementById("kc-oid4vp-completion-form");
-  if (!(codeInput instanceof HTMLInputElement) || !(form instanceof HTMLFormElement)) {
+  if (
+    !(codeInput instanceof HTMLInputElement) ||
+    !(form instanceof HTMLFormElement)
+  ) {
     throw new Error("OpenID4VP completion form elements are missing");
   }
   codeInput.value = code;

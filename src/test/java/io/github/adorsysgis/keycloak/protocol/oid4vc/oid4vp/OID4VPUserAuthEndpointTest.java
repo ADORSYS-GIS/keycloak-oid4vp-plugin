@@ -255,6 +255,26 @@ public class OID4VPUserAuthEndpointTest extends OID4VPBaseUserAuthEndpointTest {
     }
 
     @Test
+    public void shouldMarkInProgressWhenRequestObjectIsRetrieved() throws Exception {
+        AuthorizationContext authContext = requestAuthorizationRequest();
+        String transactionId = authContext.getTransactionId();
+
+        HttpResponse pendingStatus = fetchAuthenticationStatus(transactionId);
+        assertEquals(
+                AuthorizationContextStatus.PENDING,
+                parseAuthorizationContext(pendingStatus).getStatus());
+
+        // Wallet retrieves the signed request object (QR scan / request_uri dereference)
+        resolveRequestObject(authContext.getAuthorizationRequest());
+
+        HttpResponse inProgressStatus = fetchAuthenticationStatus(transactionId);
+        assertEquals(HttpStatus.SC_OK, inProgressStatus.getStatusLine().getStatusCode());
+        assertEquals(
+                AuthorizationContextStatus.IN_PROGRESS,
+                parseAuthorizationContext(inProgressStatus).getStatus());
+    }
+
+    @Test
     public void shouldNotDiscloseStatusWithRequestIDs() throws Exception {
         // Retrieve an authorization request
         AuthorizationContext authContext = requestAuthorizationRequest();

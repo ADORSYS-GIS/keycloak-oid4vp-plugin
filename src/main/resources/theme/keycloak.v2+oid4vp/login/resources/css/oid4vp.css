@@ -1,0 +1,27 @@
+/* Titles live in the panels; hide the empty Keycloak page header. */
+body:has(#kc-oid4vp-default) .pf-v5-c-login__main-header {
+    display: none;
+}
+
+.kc-oid4vp-status-visual {
+    display: flex;
+    justify-content: center;
+    margin-block: 24px 16px;
+}
+
+
+.kc-oid4vp-spinner {
+    box-sizing: border-box;
+    width: 64px;
+    height: 64px;
+    border: 6px solid #d2d2d2;
+    border-top-color: #151515;
+    border-radius: 50%;
+    animation: kc-oid4vp-spin 0.8s linear infinite;
+}
+
+@keyframes kc-oid4vp-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
