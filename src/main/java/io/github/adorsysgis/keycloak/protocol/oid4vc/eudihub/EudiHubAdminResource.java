@@ -1,6 +1,5 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.AccessCertificateRequest;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.AccessCertificateResult;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.OrganizationsRequest;
@@ -13,6 +12,7 @@ import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.HubCreden
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.OID4VPUserAuthEndpointBase;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.authenticator.OID4VPAuthenticatorFactory;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.profile.AuthenticationProfile;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.profile.CredentialRequirement;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.profile.OID4VPProfileConfig;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
@@ -23,7 +23,6 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -38,11 +37,9 @@ import org.keycloak.models.AuthenticationFlowModel;
 import org.keycloak.models.AuthenticatorConfigModel;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.oid4vci.CredentialScopeModel;
-import org.keycloak.protocol.oid4vc.issuance.OID4VCIssuerWellKnownProvider;
 import org.keycloak.protocol.oid4vc.model.CredentialBuildConfig;
 import org.keycloak.representations.idm.OAuth2ErrorRepresentation;
 import org.keycloak.services.resources.admin.fgap.AdminPermissionEvaluator;
-import org.keycloak.util.JsonSerialization;
 import org.keycloak.utils.StringUtil;
 
 /**
@@ -231,5 +228,116 @@ public class EudiHubAdminResource {
                 .entity(new OAuth2ErrorRepresentation(error, detail))
                 .type(MediaType.APPLICATION_JSON_TYPE)
                 .build();
+    }
+
+    /** Discovery of the registration certificate targets configured in the realm. */
+    private final class RegistrationCertificateTargets {
+
+        RegistrationTargetsResponse list() {
+            List<RegistrationTarget> presentation;
+            try {
+                presentation = presentationTargets();
+            } catch (RuntimeException e) {
+                // Issuance certificates do not depend on the OpenID4VP flow; keep the issuance target usable.
+                logger.debugf(e, "Could not detect presentation registration targets: %s", e.getMessage());
+                presentation = List.of();
+            }
+            return new RegistrationTargetsResponse(presentation, List.of(issuerTarget()));
+        }
+
+        RegistrationTarget resolve(RegistrationKind kind, String targetId) {
+            if (kind == null) {
+                throw new IllegalArgumentException(
+                        "The registration certificate type must be either 'presentation' or 'issuance'.");
+            }
+            if (StringUtil.isBlank(targetId)) {
+                throw new IllegalArgumentException("The target ID is required.");
+            }
+
+            if (kind == RegistrationKind.ISSUANCE) {
+                return issuerTarget();
+            }
+
+            List<RegistrationTarget> targets = presentationTargets();
+            String requestedId = targetId.trim();
+            return targets.stream()
+                    .filter(target -> target.id().equals(requestedId))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "The selected OpenID4VP authentication profile no longer exists."));
+        }
+
+        private List<RegistrationTarget> presentationTargets() {
+            AuthenticationExecutionModel execution = resolveAuthenticatorExecution();
+            AuthenticatorConfigModel config = authenticatorConfig(execution);
+            Map<String, String> rawConfig = OID4VPAuthenticatorFactory.normalizeTextConfigValues(config);
+
+            OID4VPProfileConfig profileConfig = OID4VPProfileConfig.resolve(realm.getId(), config);
+            List<AuthenticationProfile> profiles = profileConfig.getProfiles();
+            List<HubCredential> globalCredentials = EudiHubService.mergeCredentials(profiles.stream()
+                    .flatMap(profile -> hubCredentials(profile).stream())
+                    .toList());
+
+            List<RegistrationTarget> targets = new ArrayList<>();
+            targets.add(new RegistrationTarget(
+                    RegistrationTarget.GLOBAL_ID,
+                    RegistrationKind.PRESENTATION,
+                    RegistrationTarget.GLOBAL_LABEL,
+                    globalCredentials));
+
+            // A profile-level certificate only takes effect when explicit profiles are configured.
+            if (profileConfig.hasExplicitProfiles()) {
+                for (AuthenticationProfile profile : profiles) {
+                    targets.add(new RegistrationTarget(
+                            profile.getId(),
+                            RegistrationKind.PRESENTATION,
+                            StringUtil.isBlank(profile.getDescription()) ? profile.getId() : profile.getDescription(),
+                            EudiHubService.mergeCredentials(hubCredentials(profile))));
+                }
+            }
+            return List.copyOf(targets);
+        }
+
+        private RegistrationTarget issuerTarget() {
+            List<HubCredential> credentials = realm.getClientScopesStream()
+                    .filter(scope -> OID4VCIConstants.OID4VC_PROTOCOL.equals(scope.getProtocol()))
+                    .map(CredentialScopeModel::new)
+                    .sorted(Comparator.comparing(
+                            CredentialScopeModel::getScope, Comparator.nullsLast(String::compareToIgnoreCase)))
+                    .map(scope -> new HubCredential(
+                            scope.getFormat(), CredentialBuildConfig.resolveCredentialType(scope), null))
+                    .filter(credential ->
+                            StringUtil.isNotBlank(credential.format()) && StringUtil.isNotBlank(credential.type()))
+                    .toList();
+            return new RegistrationTarget(
+                    RegistrationTarget.ISSUER_ID,
+                    RegistrationKind.ISSUANCE,
+                    RegistrationTarget.ISSUER_LABEL,
+                    EudiHubService.mergeCredentials(credentials));
+        }
+
+        private AuthenticatorConfigModel authenticatorConfig(AuthenticationExecutionModel execution) {
+            return StringUtil.isBlank(execution.getAuthenticatorConfig())
+                    ? null
+                    : realm.getAuthenticatorConfigById(execution.getAuthenticatorConfig());
+        }
+
+        private static List<HubCredential> hubCredentials(AuthenticationProfile profile) {
+            List<HubCredential> credentials = new ArrayList<>();
+            for (CredentialRequirement requirement : profile.getCredentials()) {
+                List<HubCredential.Claim> claims = requirement.getClaimReferences().stream()
+                        .map(reference -> new HubCredential.Claim(
+                                reference.isNamespaced()
+                                        ? List.of(reference.namespace(), reference.name())
+                                        : List.of(reference.name())))
+                        .toList();
+                for (String type : requirement.getCredentialTypes()) {
+                    if (StringUtil.isNotBlank(type)) {
+                        credentials.add(new HubCredential(requirement.getFormat(), type, claims));
+                    }
+                }
+            }
+            return List.copyOf(credentials);
+        }
     }
 }

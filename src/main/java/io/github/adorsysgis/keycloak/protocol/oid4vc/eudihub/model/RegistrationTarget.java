@@ -4,10 +4,10 @@ import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.HubCreden
 import java.util.List;
 
 /** A configurable registration-certificate target detected from the realm. */
-public record RegistrationTarget(
-        String id,
-        String kind,
-        String label,
-        List<HubCredential> credentials,
-        String registrationCertificate,
-        String expirationDate) {}
+public record RegistrationTarget(String id, RegistrationKind kind, String label, List<HubCredential> credentials) {
+
+    public static final String GLOBAL_ID = "global";
+    public static final String ISSUER_ID = "issuer";
+    public static final String GLOBAL_LABEL = "Global default (all profiles)";
+    public static final String ISSUER_LABEL = "Issuer metadata";
+}
