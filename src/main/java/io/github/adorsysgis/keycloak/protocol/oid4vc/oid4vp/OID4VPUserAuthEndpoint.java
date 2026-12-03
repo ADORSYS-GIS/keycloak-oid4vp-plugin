@@ -51,6 +51,7 @@ import org.keycloak.events.EventBuilder;
 import org.keycloak.models.AuthenticatorConfigModel;
 import org.keycloak.models.ClientModel;
 import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.utils.SessionExpiration;
 import org.keycloak.protocol.oidc.utils.PkceUtils;
 import org.keycloak.representations.idm.OAuth2ErrorRepresentation;
 import org.keycloak.services.ErrorPage;
@@ -79,7 +80,6 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
     public static final String AUTH_REQ_JWT_MEDIA_TYPE = "application/oauth-authz-req+jwt";
     public static final String PROFILE_ID_PARAM = "profile_id";
     private static final String AUTH_RESPONSE_CLAIM_TASK_PREFIX = "oid4vp-auth-response-claim:";
-    private static final int AUTH_RESPONSE_CLAIM_TASK_TIMEOUT_SECONDS = 30;
 
     private final AuthorizationRequestService authorizationRequestService;
     private final AuthorizationResponseService authorizationResponseService;
@@ -435,7 +435,7 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
         String taskKey = AUTH_RESPONSE_CLAIM_TASK_PREFIX + realm.getId() + ":" + requestId;
 
         ExecutionResult<Boolean> claimResult =
-                clusterProvider.executeIfNotExecuted(taskKey, AUTH_RESPONSE_CLAIM_TASK_TIMEOUT_SECONDS, () -> {
+                clusterProvider.executeIfNotExecuted(taskKey, SessionExpiration.getAuthSessionLifespan(realm), () -> {
                     AuthorizationContext currentContext = store.getAuthorizationContextByRequestId(requestId);
                     if (!AuthorizationContextStatus.PENDING.equals(currentContext.getStatus())) {
                         return false;
