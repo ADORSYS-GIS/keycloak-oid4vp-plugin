@@ -10,7 +10,7 @@ import io.github.adorsysgis.keycloak.protocol.oid4vc.crypto.TestCryptoUtils;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.AccessCertificate;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.AccessCertificateCreationRequest;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.AccessCertificatePage;
-import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.AccessCertificateStatus;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.CertificateStatus;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.OrganizationDetails;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.OrganizationPage;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub.model.hub.OrganizationSummary;
@@ -63,7 +63,13 @@ final class StubEudiHubClientProvider implements EudiHubClientProvider {
                             ? List.of("https://support.example.test", "https://support-alt.example.test")
                             : List.of("https://support.example.test");
             return json(new OrganizationDetails(
-                    new OrganizationDetails.ContactInformation(supportUris), List.of("sandbox", "live")));
+                    ORGANIZATION_ID,
+                    "Stub Org",
+                    null,
+                    List.of(),
+                    null,
+                    new OrganizationDetails.ContactInformation(supportUris, List.of()),
+                    List.of("sandbox", "live")));
         }
         if (path.endsWith("/access-certificates")) {
             return json(certificatePage(token));
@@ -146,19 +152,19 @@ final class StubEudiHubClientProvider implements EudiHubClientProvider {
                 null)));
     }
 
-    private static AccessCertificateStatus duplicateCertificateStatus(String token) {
+    private static CertificateStatus duplicateCertificateStatus(String token) {
         if (token.startsWith(DUPLICATE_REVOKED_TOKEN_PREFIX)) {
-            return AccessCertificateStatus.REVOKED;
+            return CertificateStatus.REVOKED;
         }
         if (token.startsWith(DUPLICATE_EXPIRED_TOKEN_PREFIX)) {
-            return AccessCertificateStatus.EXPIRED;
+            return CertificateStatus.EXPIRED;
         }
-        return AccessCertificateStatus.VALID;
+        return CertificateStatus.VALID;
     }
 
     private static AccessCertificate issuedCertificate(AccessCertificateCreationRequest request) {
         return new AccessCertificate(
-                ISSUED_CERTIFICATE_ID, request.name(), AccessCertificateStatus.VALID, request.environment(), null);
+                ISSUED_CERTIFICATE_ID, request.name(), CertificateStatus.VALID, request.environment(), null);
     }
 
     private static byte[] certificateForOtherKey() {
