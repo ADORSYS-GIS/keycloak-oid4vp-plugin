@@ -85,9 +85,9 @@ public class AuthorizationResponseService {
         // Only that claimed request may complete the context.
         if (!AuthorizationContextStatus.PROCESSING.equals(authContext.getStatus())) {
             throw failWithHttpException(
-                    ProcessingError.AUTH_CONTEXT_CLOSED,
-                    "Authorization context is already closed. Cannot process further responses",
-                    "Authorization context is already closed. Cannot process further responses",
+                    ProcessingError.AUTH_CONTEXT_NOT_PROCESSING,
+                    "Authorization context is not being processed",
+                    "Authorization context must be in processing state before processing a response",
                     Response.Status.BAD_REQUEST,
                     authContext,
                     store);
@@ -357,7 +357,7 @@ public class AuthorizationResponseService {
             AuthorizationContext authorizationContext,
             AuthenticationSessionStore store) {
         String correlationId = ErrorResponseSanitizer.correlationIdFromAuthSession(store.authenticationSession());
-        String message = ProcessingError.AUTH_CONTEXT_CLOSED.equals(error)
+        String message = ProcessingError.AUTH_CONTEXT_NOT_PROCESSING.equals(error)
                 ? genericMessage
                 : ErrorResponseSanitizer.withCorrelationId(correlationId)
                         .clientDescription(genericMessage, detailedMessage);
@@ -371,7 +371,7 @@ public class AuthorizationResponseService {
                 CorsService.forWebOrigins(store.authenticationSession()).add(httpErrorResponse));
 
         // Update the authorization context with error details
-        if (!error.equals(ProcessingError.AUTH_CONTEXT_CLOSED)) {
+        if (!error.equals(ProcessingError.AUTH_CONTEXT_NOT_PROCESSING)) {
             authorizationContext
                     .setStatus(AuthorizationContextStatus.ERROR)
                     .setError(error)
