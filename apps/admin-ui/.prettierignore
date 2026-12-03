@@ -3,3 +3,5 @@ dist/
 .vite/
 pnpm-lock.yaml
 src/copy/
+playwright-report/
+test-results/
