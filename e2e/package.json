@@ -14,7 +14,7 @@
     "stop": "bash scripts/stop.sh"
   },
   "devDependencies": {
-    "@playwright/test": "^1.56.0",
+    "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.5",
     "@types/pngjs": "^6.0.5",
     "jsqr": "^1.4.0",
