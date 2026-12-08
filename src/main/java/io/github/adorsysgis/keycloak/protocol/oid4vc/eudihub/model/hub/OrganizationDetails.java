@@ -5,9 +5,20 @@ import java.util.List;
 
 /** Response of {@code GET /v1/organizations/{id}}. */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record OrganizationDetails(ContactInformation contactInformation, List<String> environments) {
+public record OrganizationDetails(
+        String id,
+        String name,
+        String tradeName,
+        List<ServiceDescription> serviceDescription,
+        LegalInformation legalInformation,
+        ContactInformation contactInformation,
+        List<String> environments) {
 
-    /** Contact information of an organization. */
+    /** Legal identity and privacy information of an organization. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record ContactInformation(List<String> supportUris) {}
+    public record LegalInformation(List<Identifier> identifier, List<String> privacyPolicyUris) {}
+
+    /** Contact channels of an organization. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ContactInformation(List<String> supportUris, List<String> infoUris) {}
 }

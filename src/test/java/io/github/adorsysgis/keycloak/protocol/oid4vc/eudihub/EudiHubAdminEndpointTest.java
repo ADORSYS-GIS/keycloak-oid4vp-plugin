@@ -66,7 +66,11 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
                 "stub-organization",
                 "Stub Org",
                 List.of(Environment.SANDBOX, Environment.LIVE),
-                List.of("https://support.example.test"))));
+                List.of("https://support.example.test"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of())));
 
         assertEquals(expected, actual);
     }
@@ -82,7 +86,11 @@ class EudiHubAdminEndpointTest extends BaseKeycloakTest {
                 "stub-organization",
                 token,
                 List.of(Environment.SANDBOX, Environment.LIVE),
-                List.of("https://support.example.test/token/" + token))));
+                List.of("https://support.example.test/token/" + token),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of())));
 
         assertEquals(expected, actual);
     }
