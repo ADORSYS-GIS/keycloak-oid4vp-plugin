@@ -1,13 +1,11 @@
-import { environment } from "./environment";
-
-export type EudiHubEnvironment = "sandbox" | "live";
-
-export type EudiHubOrganization = {
-  id: string;
-  name: string;
-  environments: EudiHubEnvironment[];
-  supportUris: string[];
-};
+import { environment } from "../environment";
+import type {
+  EudiHubEnvironment,
+  EudiHubIdentifier,
+  EudiHubLocalizedText,
+  EudiHubOrganization,
+  EudiHubServiceDescription,
+} from "./models";
 
 type OrganizationsResponse = {
   organizations?: EudiHubOrganization[];
@@ -18,31 +16,13 @@ type ErrorResponse = {
   error_description?: string;
 };
 
-type AccessCertificateResponse = {
-  accessCertificate?: string;
-  name?: string;
-};
-
-export type EudiHubAccessCertificateResult = {
-  accessCertificate: string;
-  name?: string;
-};
-
-export type EudiHubAccessCertificateRequest = {
-  token: string;
-  organizationId: string;
-  environment: EudiHubEnvironment;
-  supportUri: string;
-  name: string;
-};
-
 // The EUDI Hub only allows its own portal origin through CORS, so the browser
 // cannot call it directly. The plugin exposes a Keycloak Admin API extension
 // that proxies the request server-side with the pasted portal token.
-const endpoint = (realm: string, path: string) =>
+export const endpoint = (realm: string, path: string) =>
   `${environment.serverBaseUrl}/admin/realms/${encodeURIComponent(realm)}/eudi-hub/${path}`;
 
-const errorDetail = async (response: Response) => {
+export const errorDetail = async (response: Response) => {
   try {
     const body = (await response.json()) as ErrorResponse;
     return body.error_description || body.error || `HTTP ${response.status}`;
@@ -50,6 +30,42 @@ const errorDetail = async (response: Response) => {
     return `HTTP ${response.status}`;
   }
 };
+
+const stringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+const localizedTextList = (value: unknown): EudiHubLocalizedText[] =>
+  Array.isArray(value)
+    ? value
+        .filter(
+          (item): item is EudiHubLocalizedText =>
+            typeof item?.lang === "string" && typeof item?.content === "string",
+        )
+        .map((item) => ({ lang: item.lang, content: item.content }))
+    : [];
+
+const identifierList = (value: unknown): EudiHubIdentifier[] =>
+  Array.isArray(value)
+    ? value
+        .filter(
+          (item): item is EudiHubIdentifier =>
+            typeof item?.type === "string" && typeof item?.value === "string",
+        )
+        .map((item) => ({ type: item.type, value: item.value }))
+    : [];
+
+const serviceDescriptionList = (value: unknown): EudiHubServiceDescription[] =>
+  Array.isArray(value)
+    ? value
+        .filter(
+          (item): item is EudiHubServiceDescription =>
+            typeof item?.name === "string" && Array.isArray(item?.descriptions),
+        )
+        .map((item) => ({
+          name: item.name,
+          descriptions: localizedTextList(item.descriptions),
+        }))
+    : [];
 
 export async function fetchOrganizations(
   realm: string,
@@ -89,37 +105,10 @@ export async function fetchOrganizations(
               environment === "sandbox" || environment === "live",
           )
         : [],
-      supportUris: Array.isArray(organization.supportUris)
-        ? organization.supportUris.filter((uri): uri is string => typeof uri === "string")
-        : [],
+      supportUris: stringList(organization.supportUris),
+      identifiers: identifierList(organization.identifiers),
+      serviceDescriptions: serviceDescriptionList(organization.serviceDescriptions),
+      privacyPolicyUris: stringList(organization.privacyPolicyUris),
+      infoUris: stringList(organization.infoUris),
     }));
-}
-
-export async function requestAccessCertificate(
-  realm: string,
-  keycloakToken: string,
-  request: EudiHubAccessCertificateRequest,
-): Promise<EudiHubAccessCertificateResult> {
-  const response = await fetch(endpoint(realm, "access-certificate"), {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      Authorization: `Bearer ${keycloakToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(request),
-  });
-
-  if (!response.ok) {
-    throw new Error(await errorDetail(response));
-  }
-
-  const body = (await response.json()) as AccessCertificateResponse;
-  if (typeof body.accessCertificate !== "string" || !body.accessCertificate) {
-    throw new Error("The server answered without an access certificate.");
-  }
-  return {
-    accessCertificate: body.accessCertificate,
-    name: typeof body.name === "string" && body.name ? body.name : undefined,
-  };
 }

@@ -1,6 +1,7 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.profile;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.authenticator.OID4VPAuthenticatorFactory;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -24,7 +25,7 @@ public class AuthenticationProfile {
     @JsonProperty("enabledForClients")
     private List<String> enabledForClients;
 
-    @JsonProperty("registrationCertificate")
+    @JsonProperty(OID4VPAuthenticatorFactory.REGISTRATION_CERTIFICATE_CONFIG)
     private String registrationCertificate;
 
     @JsonProperty("credentials")
