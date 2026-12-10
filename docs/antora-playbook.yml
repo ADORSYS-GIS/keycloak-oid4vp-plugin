@@ -10,7 +10,7 @@ content:
 
 ui:
   bundle:
-    url: https://gitlab.com/antora/antora-ui-default/-/jobs/artifacts/0e38223adf/raw/build/ui-bundle.zip?job=bundle-stable
+    url: https://gitlab.com/antora/antora-ui-default/-/jobs/artifacts/ba324a8036/raw/build/ui-bundle.zip?job=bundle-stable
   supplemental_files: ./ui
 
 output:
