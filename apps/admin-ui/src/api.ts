@@ -55,6 +55,7 @@ export async function fetchOrganizations(
   realm: string,
   keycloakToken: string,
   portalToken: string,
+  signal?: AbortSignal,
 ): Promise<EudiHubOrganization[]> {
   const response = await fetch(endpoint(realm, "organizations"), {
     method: "POST",
@@ -64,6 +65,7 @@ export async function fetchOrganizations(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ token: portalToken }),
+    signal,
   });
 
   if (!response.ok) {
@@ -99,6 +101,7 @@ export async function requestAccessCertificate(
   realm: string,
   keycloakToken: string,
   request: EudiHubAccessCertificateRequest,
+  signal?: AbortSignal,
 ): Promise<EudiHubAccessCertificateResult> {
   const response = await fetch(endpoint(realm, "access-certificate"), {
     method: "POST",
@@ -108,6 +111,7 @@ export async function requestAccessCertificate(
       "Content-Type": "application/json",
     },
     body: JSON.stringify(request),
+    signal,
   });
 
   if (!response.ok) {

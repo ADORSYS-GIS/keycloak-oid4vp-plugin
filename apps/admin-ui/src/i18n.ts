@@ -7,10 +7,9 @@ import { joinPath } from "./copy/joinPath";
 
 type KeyValue = { key: string; value: string };
 
-// Keep plugin messages tied to the master admin theme. `environment.realm`
-// can be the realm currently being managed, whose admin theme may not contain
-// this plugin's message bundle.
-const ns = environment.masterRealm;
+// Plugin messages live in the admin theme of the realm the administrator signed
+// in to, which can differ from the realm currently being managed.
+const ns = environment.realm;
 
 export const i18n: i18nType = createInstance({
   fallbackLng: "en",
@@ -21,8 +20,10 @@ export const i18n: i18nType = createInstance({
   },
   defaultNS: [ns],
   ns: [ns],
+  fallbackNS: [ns],
   backend: {
-    // Load the bundle from master regardless of which realm the console manages.
+    // Load the bundle from the admin login realm regardless of which realm the
+    // console currently manages.
     loadPath: joinPath(environment.adminBaseUrl, `resources/${ns}/admin/{{lng}}`),
     parse: (data: string) => {
       const messages = JSON.parse(data) as KeyValue[];

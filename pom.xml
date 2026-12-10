@@ -196,21 +196,13 @@
             <resource>
                 <directory>src/main/resources</directory>
             </resource>
-            <!-- The admin theme markup lives next to the frontend app; its
-                 Vite bundle is mapped into the theme's resources directory. -->
-            <resource>
-                <directory>apps/admin-ui/maven-resources</directory>
-            </resource>
-            <resource>
-                <directory>apps/admin-ui/dist</directory>
-                <targetPath>theme/keycloak.v2+oid4vp/admin/resources</targetPath>
-            </resource>
         </resources>
         <plugins>
             <!-- Builds apps/admin-ui, the admin console bundled as the
                  `keycloak.v2+oid4vp` admin theme. The Vite output goes to
                  apps/admin-ui/dist and is copied into the theme by the
-                 resources above. Skip with -Dskip.pnpm for Java-only builds. -->
+                 copy-admin-ui-theme execution below. With -Dskip.pnpm, both the
+                 frontend build and the admin theme resources are skipped. -->
             <plugin>
                 <groupId>com.github.eirslett</groupId>
                 <artifactId>frontend-maven-plugin</artifactId>
@@ -248,6 +240,36 @@
                         <phase>generate-resources</phase>
                         <configuration>
                             <arguments>build</arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.4.0</version>
+                <executions>
+                    <execution>
+                        <id>copy-admin-ui-theme</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${skip.pnpm}</skip>
+                            <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                            <resources>
+                                <!-- The admin theme markup lives next to the
+                                     frontend app; its Vite bundle is mapped
+                                     into the theme's resources directory. -->
+                                <resource>
+                                    <directory>apps/admin-ui/maven-resources</directory>
+                                </resource>
+                                <resource>
+                                    <directory>apps/admin-ui/dist</directory>
+                                    <targetPath>theme/keycloak.v2+oid4vp/admin/resources</targetPath>
+                                </resource>
+                            </resources>
                         </configuration>
                     </execution>
                 </executions>

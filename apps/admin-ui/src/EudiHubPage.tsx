@@ -104,11 +104,17 @@ const normalizeToken = (value: string) => {
 
 const isJwt = (value: string) => JWT_PATTERN.test(normalizeToken(value));
 
-export const EudiHubPage = () => (
-  <AlertProvider>
-    <EudiHubPageContent />
-  </AlertProvider>
-);
+export const EudiHubPage = () => {
+  const { realm } = useRealm();
+  // Scope all page state to the active realm. A realm switch remounts the
+  // content, resetting the form and aborting any pending request so a response
+  // from the previous realm cannot update the current page.
+  return (
+    <AlertProvider key={realm}>
+      <EudiHubPageContent />
+    </AlertProvider>
+  );
+};
 
 const EudiHubPageContent = () => {
   const { t } = useTranslation();
@@ -120,9 +126,11 @@ const EudiHubPageContent = () => {
   const [organizationsLoading, setOrganizationsLoading] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [accessCertificate, setAccessCertificate] = useState<string | null>(null);
-  // Only the latest request may update the form; a token change invalidates
-  // any response that is still in flight.
+  // Only the latest request may update the form; a token or realm change
+  // invalidates any response that is still in flight.
   const requestSequence = useRef(0);
+  const organizationsAbort = useRef<AbortController | null>(null);
+  const issuanceAbort = useRef<AbortController | null>(null);
 
   const set = <K extends keyof AccessCertificateForm>(key: K, value: AccessCertificateForm[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -132,6 +140,7 @@ const EudiHubPageContent = () => {
       const portalToken = normalizeToken(rawToken);
       if (!isJwt(portalToken)) {
         requestSequence.current += 1;
+        organizationsAbort.current?.abort();
         setOrganizations([]);
         setOrganizationsLoading(false);
         setForm(withoutOrganization);
@@ -139,16 +148,22 @@ const EudiHubPageContent = () => {
       }
 
       const sequence = ++requestSequence.current;
+      organizationsAbort.current?.abort();
+      const controller = new AbortController();
+      organizationsAbort.current = controller;
       setOrganizationsLoading(true);
       try {
         await keycloak.updateToken(30);
+        if (controller.signal.aborted || sequence !== requestSequence.current) {
+          return;
+        }
         const adminToken = keycloak.token;
         if (!adminToken) {
           throw new Error("The admin console session has no access token.");
         }
 
-        const loaded = await fetchOrganizations(realm, adminToken, portalToken);
-        if (sequence !== requestSequence.current) {
+        const loaded = await fetchOrganizations(realm, adminToken, portalToken, controller.signal);
+        if (controller.signal.aborted || sequence !== requestSequence.current) {
           return;
         }
 
@@ -162,13 +177,16 @@ const EudiHubPageContent = () => {
           return withOrganization(current, organizationId, loaded);
         });
       } catch (error) {
-        if (sequence !== requestSequence.current) {
+        if (controller.signal.aborted || sequence !== requestSequence.current) {
           return;
         }
         setOrganizations([]);
         setForm(withoutOrganization);
         addError("eudiHubOrganizationsLoadError", error);
       } finally {
+        if (organizationsAbort.current === controller) {
+          organizationsAbort.current = null;
+        }
         if (sequence === requestSequence.current) {
           setOrganizationsLoading(false);
         }
@@ -182,6 +200,7 @@ const EudiHubPageContent = () => {
   useEffect(() => {
     if (!isJwt(form.token)) {
       requestSequence.current += 1;
+      organizationsAbort.current?.abort();
       setOrganizations([]);
       setOrganizationsLoading(false);
       setForm(withoutOrganization);
@@ -194,8 +213,18 @@ const EudiHubPageContent = () => {
     return () => {
       window.clearTimeout(timer);
       requestSequence.current += 1;
+      organizationsAbort.current?.abort();
     };
   }, [form.token, loadOrganizations]);
+
+  // Abort a pending issuance if the token or realm changes, or the page is
+  // left, so a stale response cannot populate state for another context.
+  useEffect(
+    () => () => {
+      issuanceAbort.current?.abort();
+    },
+    [form.token, realm],
+  );
 
   const tokenIsJwt = isJwt(form.token);
   const selectedOrganization = organizations.find(
@@ -204,12 +233,8 @@ const EudiHubPageContent = () => {
   const environmentOptions = selectedOrganization?.environments ?? [];
   const supportUriOptions = selectedOrganization?.supportUris ?? [];
   const certificateRequested = accessCertificate !== null;
-  const canRequest =
-    tokenIsJwt &&
-    !!form.organizationId &&
-    !organizationsLoading &&
-    !requesting &&
-    !certificateRequested;
+  const formDisabled = requesting || certificateRequested;
+  const canRequest = tokenIsJwt && !!form.organizationId && !organizationsLoading && !formDisabled;
   const organizationStatus = !tokenIsJwt
     ? null
     : organizationsLoading
@@ -224,31 +249,52 @@ const EudiHubPageContent = () => {
       return;
     }
 
+    const controller = new AbortController();
+    issuanceAbort.current = controller;
     setRequesting(true);
     try {
       await keycloak.updateToken(30);
+      if (controller.signal.aborted) {
+        return;
+      }
       const adminToken = keycloak.token;
       if (!adminToken) {
         throw new Error("The admin console session has no access token.");
       }
 
-      const result = await requestAccessCertificate(realm, adminToken, {
-        token: normalizeToken(form.token),
-        organizationId: form.organizationId,
-        environment: form.environment,
-        supportUri: form.supportUri,
-        name: form.name.trim(),
-      });
+      const result = await requestAccessCertificate(
+        realm,
+        adminToken,
+        {
+          token: normalizeToken(form.token),
+          organizationId: form.organizationId,
+          environment: form.environment,
+          supportUri: form.supportUri,
+          name: form.name.trim(),
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) {
+        return;
+      }
       setAccessCertificate(result.accessCertificate);
       const certificateName = result.name;
-      if (certificateName && certificateName !== form.name) {
-        setForm((current) => ({ ...current, name: certificateName }));
-      }
+      setForm((current) => ({
+        ...current,
+        token: "",
+        name: certificateName ?? current.name,
+      }));
       addAlert(t("eudiHubCertificateRequestSuccess"), AlertVariant.success);
     } catch (error) {
+      if (controller.signal.aborted) {
+        return;
+      }
       addError("eudiHubCertificateRequestError", error);
     } finally {
-      setRequesting(false);
+      if (issuanceAbort.current === controller) {
+        issuanceAbort.current = null;
+        setRequesting(false);
+      }
     }
   };
 
@@ -291,12 +337,26 @@ const EudiHubPageContent = () => {
                     id="eudiHubToken"
                     data-testid="eudiHubToken"
                     value={form.token}
-                    onChange={(_event, value) => set("token", value)}
+                    onChange={(_event, value) => {
+                      // Invalidate organizations from the previous token in
+                      // the same update as the token change, so a stale
+                      // selection cannot be submitted during the debounce.
+                      const tokenChanged = normalizeToken(value) !== normalizeToken(form.token);
+                      setForm((current) => {
+                        const next = { ...current, token: value };
+                        return tokenChanged ? withoutOrganization(next) : next;
+                      });
+                      if (tokenChanged) {
+                        requestSequence.current += 1;
+                        organizationsAbort.current?.abort();
+                        setOrganizations([]);
+                      }
+                    }}
                     rows={3}
                     autoComplete="off"
                     spellCheck={false}
                     resizeOrientation="vertical"
-                    isDisabled={certificateRequested}
+                    isDisabled={formDisabled}
                     isRequired
                   />
                   <FormHelperText>
@@ -342,7 +402,7 @@ const EudiHubPageContent = () => {
                           setForm((current) => withOrganization(current, value, organizations))
                         }
                         isRequired
-                        isDisabled={certificateRequested || !tokenIsJwt || organizationsLoading}
+                        isDisabled={formDisabled || !tokenIsJwt || organizationsLoading}
                       >
                         <FormSelectOption
                           value=""
@@ -365,7 +425,7 @@ const EudiHubPageContent = () => {
                         aria-label={t("eudiHubRefreshOrganizations")}
                         data-testid="eudiHubOrganizationsRefresh"
                         onClick={() => void loadOrganizations(form.token)}
-                        isDisabled={certificateRequested || !tokenIsJwt || organizationsLoading}
+                        isDisabled={formDisabled || !tokenIsJwt || organizationsLoading}
                       >
                         {organizationsLoading ? <Spinner size="md" /> : <SyncAltIcon />}
                       </Button>
@@ -379,7 +439,7 @@ const EudiHubPageContent = () => {
                   </FormHelperText>
                 </FormGroup>
 
-                {environmentOptions.length > 1 && (
+                {environmentOptions.length > 0 && (
                   <FormGroup
                     label={t("eudiHubEnvironment")}
                     fieldId="eudiHubEnvironment"
@@ -396,7 +456,7 @@ const EudiHubPageContent = () => {
                       data-testid="eudiHubEnvironment"
                       value={form.environment}
                       onChange={(_event, value) => set("environment", value as EudiHubEnvironment)}
-                      isDisabled={certificateRequested || organizationsLoading}
+                      isDisabled={formDisabled || organizationsLoading}
                       isRequired
                     >
                       {environmentOptions.map((environment) => (
@@ -427,7 +487,7 @@ const EudiHubPageContent = () => {
                       data-testid="eudiHubSupportUri"
                       value={form.supportUri}
                       onChange={(_event, value) => set("supportUri", value)}
-                      isDisabled={certificateRequested || organizationsLoading}
+                      isDisabled={formDisabled || organizationsLoading}
                       isRequired
                     >
                       {supportUriOptions.map((supportUri) => (
@@ -450,7 +510,7 @@ const EudiHubPageContent = () => {
                     value={form.name}
                     onChange={(_event, value) => set("name", value)}
                     maxLength={MAX_CERTIFICATE_NAME_LENGTH}
-                    isDisabled={certificateRequested}
+                    isDisabled={formDisabled}
                   />
                 </FormGroup>
 
@@ -491,9 +551,11 @@ const EudiHubPageContent = () => {
                     variant="link"
                     type="button"
                     data-testid="eudiHubAccessCertificate-reset"
+                    isDisabled={requesting}
                     onClick={() => {
                       setForm(createDefaultForm());
                       setAccessCertificate(null);
+                      setOrganizations([]);
                     }}
                   >
                     {t("eudiHubReset")}

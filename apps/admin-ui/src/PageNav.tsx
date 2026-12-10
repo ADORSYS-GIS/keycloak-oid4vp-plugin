@@ -89,7 +89,12 @@ export const PageNav = () => {
     "view-events",
   );
 
-  const showConfigure = hasSomeAccess("view-realm", "query-clients", "view-identity-providers");
+  const showConfigure = hasSomeAccess(
+    "view-realm",
+    "manage-realm",
+    "query-clients",
+    "view-identity-providers",
+  );
 
   const showWorkflows =
     hasSomeAccess("realm-admin", "admin") && isFeatureEnabled(Feature.Workflows);

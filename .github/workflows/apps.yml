@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "apps/admin-ui/**"
+      - "pom.xml"
       - ".github/workflows/apps.yml"
   workflow_dispatch:
 
@@ -39,7 +40,7 @@ jobs:
         working-directory: apps/admin-ui
         run: pnpm install --frozen-lockfile
 
-      - name: Check formatting and types
+      - name: Check formatting, types, and Keycloak versions
         working-directory: apps/admin-ui
         run: pnpm check
 

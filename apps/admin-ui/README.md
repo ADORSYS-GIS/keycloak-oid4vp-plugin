@@ -25,4 +25,4 @@ pnpm dev
 ```
 
 Maven builds package the UI into the plugin JAR. The `@keycloak/keycloak-admin-ui` dependency must
-match `keycloak.version` in the root `pom.xml`.
+match `keycloak.version` in the root `pom.xml`; `pnpm check` enforces this.

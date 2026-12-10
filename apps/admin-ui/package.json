@@ -8,7 +8,7 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "prettier --check . && tsc --noEmit",
+    "check": "prettier --check . && tsc --noEmit && node scripts/check-keycloak-versions.mjs",
     "format": "prettier --write ."
   },
   "dependencies": {

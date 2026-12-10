@@ -42,6 +42,9 @@ function resolveManifestImports(): Plugin {
 //   `AdminConsole` reads to resolve the entry script/styles/imports,
 // - the output lands in `dist`; the Maven build copies it into
 //   `theme/keycloak.v2+oid4vp/admin/resources`.
+//
+// Unlike Keycloak's dev/HMR config, this is a production build, so Rollup's
+// default tree shaking stays enabled.
 export default defineConfig({
   plugins: [react(), checker({ typescript: true }), resolveManifestImports()],
   base: "",
@@ -55,7 +58,6 @@ export default defineConfig({
     rollupOptions: {
       input: "src/main.tsx",
       external: ["react", "react/jsx-runtime", "react-dom"],
-      treeshake: false,
     },
   },
 });
