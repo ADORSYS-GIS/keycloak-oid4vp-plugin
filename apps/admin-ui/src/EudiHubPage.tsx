@@ -90,7 +90,7 @@ const withoutOrganization = (current: AccessCertificateForm): AccessCertificateF
 });
 
 const BEARER_PREFIX = "bearer ";
-const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
+const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
 // The portal hands out the value of the Authorization header, so the pasted
 // token may or may not start with "Bearer ". This method normalizes the value
