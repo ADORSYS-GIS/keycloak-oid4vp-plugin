@@ -44,18 +44,24 @@ test.describe("EUDI Hub page", () => {
     await expect(page.getByRole("tab", { name: "Access certificate" })).toBeVisible();
   });
 
-  test("hides the EUDI Hub navigation item without view-realm access", async ({
-    page,
-    request,
-  }) => {
-    const user = await createRealmUser(request, "test", ["query-users"]);
-    try {
-      await selectRealmAdminTheme(request, "test");
-      await openRealmAdminConsole(page, "test", user);
-      await expect(page.getByRole("navigation", { name: "Global" })).toBeVisible();
-      await expect(page.getByRole("link", { name: "EUDI Hub" })).toHaveCount(0);
-    } finally {
-      await deleteRealmUser(request, "test", user.id);
-    }
-  });
+  for (const roles of [["view-realm"], ["query-users"]]) {
+    test(`denies the EUDI Hub to admins with only ${roles.join(", ")}`, async ({
+      page,
+      request,
+    }) => {
+      const user = await createRealmUser(request, "test", roles);
+      try {
+        await selectRealmAdminTheme(request, "test");
+        await openRealmAdminConsole(page, "test", user);
+        await expect(page.getByRole("navigation", { name: "Global" })).toBeVisible();
+        await expect(page.getByRole("link", { name: "EUDI Hub" })).toHaveCount(0);
+
+        await page.goto("/admin/test/console/#/test/eudi-hub");
+        await expect(page.getByText(/Forbidden, permission needed:.*manage-realm/)).toBeVisible();
+        await expect(page.getByRole("heading", { name: "EUDI Hub", exact: true })).toHaveCount(0);
+      } finally {
+        await deleteRealmUser(request, "test", user.id);
+      }
+    });
+  }
 });

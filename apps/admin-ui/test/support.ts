@@ -169,6 +169,58 @@ export const openEudiHubPage = async (page: Page) => {
   await page.getByTestId("eudiHubToken").waitFor();
 };
 
+/** Reads the accessCertificate persisted on the realm's OpenID4VP authenticator. */
+export const getStoredAccessCertificate = async (
+  request: APIRequestContext,
+  realm = "test",
+): Promise<string | undefined> => {
+  const token = await adminToken(request);
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const flowsResponse = await request.get(
+    `${keycloakUrl}/admin/realms/${realm}/authentication/flows`,
+    { headers },
+  );
+  if (!flowsResponse.ok()) {
+    throw new Error(`Could not list authentication flows: ${flowsResponse.status()}`);
+  }
+  const flows = (await flowsResponse.json()) as Array<{ alias?: string }>;
+  const flow = flows.find((candidate) => candidate.alias === "oid4vp auth");
+  if (!flow?.alias) {
+    throw new Error(`The ${realm} realm has no 'oid4vp auth' flow.`);
+  }
+
+  const executionsResponse = await request.get(
+    `${keycloakUrl}/admin/realms/${realm}/authentication/flows/${encodeURIComponent(flow.alias)}/executions`,
+    { headers },
+  );
+  if (!executionsResponse.ok()) {
+    throw new Error(`Could not list the 'oid4vp auth' executions: ${executionsResponse.status()}`);
+  }
+  const executions = (await executionsResponse.json()) as Array<{
+    providerId?: string;
+    authenticationConfig?: string;
+  }>;
+  const execution = executions.find((candidate) => candidate.providerId === "oid4vp-authenticator");
+  if (!execution?.authenticationConfig) {
+    throw new Error("The 'oid4vp auth' flow has no configured OpenID4VP authenticator.");
+  }
+
+  const configResponse = await request.get(
+    `${keycloakUrl}/admin/realms/${realm}/authentication/config/${execution.authenticationConfig}`,
+    { headers },
+  );
+  if (!configResponse.ok()) {
+    throw new Error(
+      `Could not read the OpenID4VP authenticator configuration: ${configResponse.status()}`,
+    );
+  }
+  const config = (await configResponse.json()) as {
+    config?: Record<string, string>;
+  };
+  return config.config?.accessCertificate;
+};
+
 /** Makes a stub-selectable token that satisfies the page's three-part JWT check. */
 export const portalToken = (scenario: string) =>
   `${scenario}-${crypto.randomUUID()}.payload.signature`;

@@ -201,9 +201,13 @@ const EudiHubPageContent = () => {
     if (!isJwt(form.token)) {
       requestSequence.current += 1;
       organizationsAbort.current?.abort();
-      setOrganizations([]);
       setOrganizationsLoading(false);
-      setForm(withoutOrganization);
+      // After a successful issuance the token is cleared. Keep the submitted
+      // organization context visible (and disabled) instead of wiping it.
+      if (accessCertificate === null) {
+        setOrganizations([]);
+        setForm(withoutOrganization);
+      }
       return;
     }
 

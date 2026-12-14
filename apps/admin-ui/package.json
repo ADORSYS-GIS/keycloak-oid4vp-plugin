@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "prettier --check . && tsc --noEmit && tsc --noEmit -p tsconfig.node.json && node scripts/check-keycloak-versions.mjs",
-    "test:integration": "pnpm build && cd ../.. && ./mvnw -Dskip.pnpm=true -Dapps.admin.ui.it=true -Dtest=AppsAdminUiIT test",
+    "test:integration": "cd ../.. && ./mvnw -Dapps.admin.ui.it=true -Dtest=AppsAdminUiIT test",
     "format": "prettier --write ."
   },
   "dependencies": {

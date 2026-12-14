@@ -1,5 +1,10 @@
-import { expect, test } from "@playwright/test";
-import { openEudiHubPage, portalToken, selectAdminTheme } from "./support";
+import { expect, test, type Page } from "@playwright/test";
+import {
+  getStoredAccessCertificate,
+  openEudiHubPage,
+  portalToken,
+  selectAdminTheme,
+} from "./support";
 
 const organizationsUrl = "**/admin/realms/test/eudi-hub/organizations";
 const certificateUrl = "**/admin/realms/test/eudi-hub/access-certificate";
@@ -21,6 +26,79 @@ const testOrganizations = [
   },
 ];
 
+type Organization = {
+  id: string;
+  name: string;
+  environments: string[];
+  supportUris: string[];
+};
+
+const deferred = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+
+/**
+ * Holds organization responses for tokens with the given prefix until `release`
+ * is called. Requests for other tokens are answered immediately.
+ */
+const holdOrganizationsResponse = async (
+  page: Page,
+  heldTokenPrefix: string,
+  heldOrganization: Organization,
+  otherOrganization: Organization,
+) => {
+  const started = deferred();
+  const release = deferred();
+  const finished = deferred();
+
+  await page.route(organizationsUrl, async (route) => {
+    const requestToken = (route.request().postDataJSON() as { token: string }).token;
+    const isHeld = requestToken.startsWith(heldTokenPrefix);
+    if (isHeld) {
+      started.resolve();
+      await release.promise;
+    }
+    try {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          organizationsResponse([isHeld ? heldOrganization : otherOrganization]),
+        ),
+      });
+    } catch {
+      // The app may already have aborted the intercepted request.
+    } finally {
+      if (isHeld) {
+        finished.resolve();
+      }
+    }
+  });
+
+  return { started: started.promise, release: release.resolve, finished: finished.promise };
+};
+
+/** Resolves when the browser receives organizations for a token with the prefix. */
+const waitForOrganizationsResponse = (page: Page, tokenPrefix: string) =>
+  page.waitForResponse((response) => {
+    if (!response.url().endsWith("/eudi-hub/organizations")) {
+      return false;
+    }
+    const token = (response.request().postDataJSON() as { token?: string }).token;
+    return token?.startsWith(tokenPrefix) ?? false;
+  });
+
+/** Restricts to the organization-loader debounce window; fails fast on a request. */
+const organizationsRequestWithin = (page: Page, timeout = 500) =>
+  page
+    .waitForRequest((request) => request.url().endsWith("/eudi-hub/organizations"), { timeout })
+    .then(() => true)
+    .catch(() => false);
+
 test.describe("EUDI Hub access-certificate retrieval", () => {
   test.beforeEach(async ({ page, request }) => {
     await selectAdminTheme(request);
@@ -40,13 +118,82 @@ test.describe("EUDI Hub access-certificate retrieval", () => {
     await expect(submit).toBeEnabled();
   });
 
-  test("keeps the request disabled for malformed and incomplete JWTs", async ({ page }) => {
+  test("ignores malformed tokens and clears loaded organizations when they replace a valid token", async ({
+    page,
+  }) => {
     const submit = page.getByTestId("eudiHubAccessCertificate-save");
     const token = page.getByTestId("eudiHubToken");
+    const organization = page.getByTestId("eudiHubOrganizationId");
 
     for (const value of ["not-a-jwt", "header.payload", "header.payload."]) {
       await token.fill(value);
       await expect(submit).toBeDisabled();
+    }
+    expect(
+      await organizationsRequestWithin(page),
+      "malformed tokens must not request organizations",
+    ).toBe(false);
+
+    await token.fill(portalToken("valid-before-invalid"));
+    await expect(organization).toContainText("Stub Org");
+    await expect(submit).toBeEnabled();
+
+    const invalidRequest = organizationsRequestWithin(page);
+    await token.fill("not-a-jwt");
+    await expect(organization).toHaveValue("");
+    await expect(submit).toBeDisabled();
+    expect(await invalidRequest, "an invalid replacement must not request organizations").toBe(
+      false,
+    );
+  });
+
+  test("strips Bearer prefixes case-insensitively before sending the portal token to both endpoints", async ({
+    page,
+  }) => {
+    let organizationsToken: string | undefined;
+    let certificateToken: string | undefined;
+
+    await page.route(organizationsUrl, async (route) => {
+      organizationsToken = (route.request().postDataJSON() as { token: string }).token;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(organizationsResponse(testOrganizations)),
+      });
+    });
+    await page.route(certificateUrl, async (route) => {
+      certificateToken = (route.request().postDataJSON() as { token: string }).token;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          accessCertificate: "dGVzdC1jZXJ0aWZpY2F0ZQ==",
+          name: "Bearer Certificate",
+        }),
+      });
+    });
+
+    const tokenInput = page.getByTestId("eudiHubToken");
+    const organization = page.getByTestId("eudiHubOrganizationId");
+    const submit = page.getByTestId("eudiHubAccessCertificate-save");
+    const certificate = page.getByTestId("eudiHubAccessCertificate");
+    const reset = page.getByTestId("eudiHubAccessCertificate-reset");
+
+    for (const prefix of ["Bearer ", "bearer ", "BEARER "]) {
+      const token = portalToken(`bearer-${prefix.trim()}`);
+      organizationsToken = undefined;
+      certificateToken = undefined;
+
+      await tokenInput.fill(`${prefix}${token}`);
+      await expect(organization).toContainText("Alpha Organization");
+      await submit.click();
+      await expect(certificate).toBeVisible();
+
+      expect(organizationsToken, `${prefix.trim()} organizations token`).toBe(token);
+      expect(certificateToken, `${prefix.trim()} certificate token`).toBe(token);
+
+      await reset.click();
+      await expect(certificate).toHaveCount(0);
     }
   });
 
@@ -89,61 +236,86 @@ test.describe("EUDI Hub access-certificate retrieval", () => {
     expect(attempts).toBe(2);
   });
 
-  test("ignores an organization response made stale by changing the portal token", async ({
+  test("aborts an organization request made stale by changing the portal token", async ({
     page,
   }) => {
-    let releaseOldResponse!: () => void;
-    let resolveOldStarted!: () => void;
-    let resolveOldFinished!: () => void;
-    const oldResponseGate = new Promise<void>((resolve) => {
-      releaseOldResponse = resolve;
-    });
-    const oldResponseStarted = new Promise<void>((resolve) => {
-      resolveOldStarted = resolve;
-    });
-    const oldResponseFinished = new Promise<void>((resolve) => {
-      resolveOldFinished = resolve;
-    });
-
-    await page.route(organizationsUrl, async (route) => {
-      const requestToken = (route.request().postDataJSON() as { token: string }).token;
-      const isOldToken = requestToken.startsWith("stale-old-");
-      if (isOldToken) {
-        resolveOldStarted();
-        await oldResponseGate;
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(
-          organizationsResponse([
-            {
-              id: isOldToken ? "old-organization" : "current-organization",
-              name: isOldToken ? "Old Organization" : "Current Organization",
-              environments: ["sandbox"],
-              supportUris: ["https://current.example.test"],
-            },
-          ]),
-        ),
-      });
-      if (isOldToken) {
-        resolveOldFinished();
-      }
-    });
+    const gated = await holdOrganizationsResponse(
+      page,
+      "stale-old-",
+      {
+        id: "old-organization",
+        name: "Old Organization",
+        environments: ["sandbox"],
+        supportUris: ["https://current.example.test"],
+      },
+      {
+        id: "current-organization",
+        name: "Current Organization",
+        environments: ["sandbox"],
+        supportUris: ["https://current.example.test"],
+      },
+    );
 
     const token = page.getByTestId("eudiHubToken");
     await token.fill(portalToken("stale-old"));
-    await oldResponseStarted;
-    await token.fill(portalToken("stale-current"));
-    await expect(page.getByTestId("eudiHubOrganizationId")).toContainText("Current Organization");
+    await gated.started;
 
-    releaseOldResponse();
-    await oldResponseFinished;
+    const aborted = page.waitForEvent("requestfailed", (request) => {
+      if (!request.url().endsWith("/eudi-hub/organizations")) {
+        return false;
+      }
+      const requestToken = (request.postDataJSON() as { token?: string }).token;
+      return requestToken?.startsWith("stale-old-") ?? false;
+    });
+    await token.fill(portalToken("stale-current"));
+    expect((await aborted).failure()?.errorText).toMatch(/ABORTED/i);
+
     await expect(page.getByTestId("eudiHubOrganizationId")).toContainText("Current Organization");
     await expect(page.getByTestId("eudiHubOrganizationId")).not.toContainText("Old Organization");
+
+    gated.release();
+    await gated.finished;
   });
 
-  test("updates organization-specific choices and uses a single option without a selector", async ({
+  test("disables issuance immediately when replacing an already-loaded token", async ({ page }) => {
+    const gated = await holdOrganizationsResponse(
+      page,
+      "replace-new-",
+      {
+        id: "new-organization",
+        name: "New Organization",
+        environments: ["sandbox"],
+        supportUris: ["https://new.example.test"],
+      },
+      {
+        id: "old-organization",
+        name: "Old Organization",
+        environments: ["sandbox"],
+        supportUris: ["https://new.example.test"],
+      },
+    );
+
+    const token = page.getByTestId("eudiHubToken");
+    const submit = page.getByTestId("eudiHubAccessCertificate-save");
+    const organization = page.getByTestId("eudiHubOrganizationId");
+
+    await token.fill(portalToken("replace-old"));
+    await expect(organization).toContainText("Old Organization");
+    await expect(submit).toBeEnabled();
+
+    await token.fill(portalToken("replace-new"));
+    await expect(submit).toBeDisabled();
+    await gated.started;
+    await expect(submit).toBeDisabled();
+    await expect(organization).toHaveValue("");
+
+    gated.release();
+    await gated.finished;
+    await expect(organization).toContainText("New Organization");
+    await expect(submit).toBeEnabled();
+  });
+
+  test("updates organization-specific choices and keeps a single environment visible", async ({
     page,
   }) => {
     await page.route(organizationsUrl, async (route) => {
@@ -174,7 +346,8 @@ test.describe("EUDI Hub access-certificate retrieval", () => {
     await page.getByTestId("eudiHubSupportUri").selectOption("https://alpha-alt.example.test");
 
     await organization.selectOption("organization-beta");
-    await expect(page.getByTestId("eudiHubEnvironment")).toHaveCount(0);
+    await expect(page.getByTestId("eudiHubEnvironment")).toBeVisible();
+    await expect(page.getByTestId("eudiHubEnvironment")).toHaveValue("sandbox");
     await expect(page.getByTestId("eudiHubSupportUri")).toHaveCount(0);
     await page.getByTestId("eudiHubAccessCertificate-save").click();
 
@@ -226,7 +399,7 @@ test.describe("EUDI Hub access-certificate retrieval", () => {
     await expect(page.getByTestId("eudiHubAccessCertificate")).toHaveCount(0);
   });
 
-  test("shows the certificate returned by a successful request", async ({ page }) => {
+  test("shows the certificate returned by a successful request", async ({ page, request }) => {
     await page.getByTestId("eudiHubToken").fill(portalToken("create"));
     await expect(page.getByTestId("eudiHubOrganizationId")).toContainText("Stub Org");
     await page.getByTestId("eudiHubName").fill("Playwright Issued Certificate");
@@ -236,9 +409,13 @@ test.describe("EUDI Hub access-certificate retrieval", () => {
     await expect(certificate).toBeVisible();
     await expect(certificate).not.toHaveValue("");
     await expect(page.getByTestId("eudiHubName")).toHaveValue("Playwright Issued Certificate");
+    expect(await getStoredAccessCertificate(request)).toBe(await certificate.inputValue());
   });
 
-  test("shows the existing certificate reused after a duplicate response", async ({ page }) => {
+  test("shows the existing certificate reused after a duplicate response", async ({
+    page,
+    request,
+  }) => {
     await page.getByTestId("eudiHubToken").fill(portalToken("duplicate"));
     await expect(page.getByTestId("eudiHubOrganizationId")).toContainText("Stub Org");
     await page.getByTestId("eudiHubName").fill("Requested Certificate Name");
@@ -248,6 +425,7 @@ test.describe("EUDI Hub access-certificate retrieval", () => {
     await expect(certificate).toBeVisible();
     await expect(certificate).not.toHaveValue("");
     await expect(page.getByTestId("eudiHubName")).toHaveValue("Existing Stub Certificate");
+    expect(await getStoredAccessCertificate(request)).toBe(await certificate.inputValue());
   });
 
   for (const tokenScenario of ["upstream-client-failure", "upstream-failure"]) {
@@ -260,8 +438,10 @@ test.describe("EUDI Hub access-certificate retrieval", () => {
       await expect(page.getByText(/Could not request the certificate:.*Stub Hub/)).toBeVisible();
       await expect(page.getByTestId("eudiHubAccessCertificate-save")).toBeEnabled();
 
+      const retryOrganizations = waitForOrganizationsResponse(page, "create-");
       await page.getByTestId("eudiHubToken").fill(portalToken("create"));
-      await expect(page.getByTestId("eudiHubOrganizationId")).toContainText("Stub Org");
+      await retryOrganizations;
+      await expect(page.getByTestId("eudiHubAccessCertificate-save")).toBeEnabled();
       await page.getByTestId("eudiHubAccessCertificate-save").click();
       await expect(page.getByTestId("eudiHubAccessCertificate")).toBeVisible();
     });
@@ -291,13 +471,47 @@ test.describe("EUDI Hub access-certificate retrieval", () => {
         ),
       }),
     );
+
+    let releaseCertificate!: () => void;
+    let resolveCertificateStarted!: () => void;
+    const certificateGate = new Promise<void>((resolve) => {
+      releaseCertificate = resolve;
+    });
+    const certificateStarted = new Promise<void>((resolve) => {
+      resolveCertificateStarted = resolve;
+    });
+    await page.route(certificateUrl, async (route) => {
+      resolveCertificateStarted();
+      await certificateGate;
+      await route.continue();
+    });
+
     await page.getByTestId("eudiHubToken").fill(portalToken("create"));
     await expect(page.getByTestId("eudiHubOrganizationId")).toContainText("Reset Organization");
     await page.getByTestId("eudiHubName").fill("Reset Test Certificate");
     await page.getByTestId("eudiHubAccessCertificate-save").click();
 
+    await certificateStarted;
+    for (const testId of [
+      "eudiHubToken",
+      "eudiHubOrganizationId",
+      "eudiHubEnvironment",
+      "eudiHubSupportUri",
+      "eudiHubName",
+      "eudiHubOrganizationsRefresh",
+      "eudiHubAccessCertificate-reset",
+      "eudiHubAccessCertificate-save",
+    ]) {
+      await expect(
+        page.getByTestId(testId),
+        `${testId} is disabled while requesting`,
+      ).toBeDisabled();
+    }
+
+    releaseCertificate();
     await expect(page.getByTestId("eudiHubAccessCertificate")).toBeVisible();
     await expect(page.getByTestId("eudiHubToken")).toBeDisabled();
+    await expect(page.getByTestId("eudiHubToken")).toHaveValue("");
     await expect(page.getByTestId("eudiHubOrganizationId")).toBeDisabled();
     await expect(page.getByTestId("eudiHubEnvironment")).toBeDisabled();
     await expect(page.getByTestId("eudiHubSupportUri")).toBeDisabled();
