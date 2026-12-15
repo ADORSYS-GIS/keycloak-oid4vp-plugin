@@ -50,19 +50,24 @@ public class TrustedStatusListJwtFetcher extends SimpleStatusListJwtFetcher {
 
     @Override
     public String fetchStatusListJwt(String uri) throws ReferencedTokenValidationException {
-        return fetchStatusListJwt(uri, null);
+        return fetchStatusListJwt(uri, null, List.of());
     }
 
     @Override
     public String fetchStatusListJwt(String uri, String trustMaterialProviderAliases)
             throws ReferencedTokenValidationException {
-        // Enforce HTTPS
-        if (!uri.startsWith("https://")) {
-            throw new ReferencedTokenValidationException("Status list JWT URI must use HTTPS: " + uri);
-        }
+        return fetchStatusListJwt(uri, trustMaterialProviderAliases, List.of());
+    }
+
+    @Override
+    public String fetchStatusListJwt(String uri, String trustMaterialProviderAliases, List<String> allowedHostPatterns)
+            throws ReferencedTokenValidationException {
+        // Validate before any network activity. Automatic redirects are disabled by the base
+        // fetcher, so the request can never leave this already-approved destination.
+        StatusListUriPolicy.validate(uri, allowedHostPatterns);
 
         // Retrieve status list JWT
-        String statusListJwt = super.fetchStatusListJwt(uri);
+        String statusListJwt = fetchStatusListFromUri(uri);
         JWSInput jws = parseStatusListJwt(statusListJwt);
 
         // Verify signature and certificate chain

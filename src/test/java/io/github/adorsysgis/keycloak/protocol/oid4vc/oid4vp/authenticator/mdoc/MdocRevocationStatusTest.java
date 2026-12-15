@@ -178,6 +178,7 @@ public class MdocRevocationStatusTest extends MdocBaseTest {
             RequestObject requestObject, boolean allowMissingStatusClaim) {
         var authConfig = new AuthenticatorConfigModel();
         authConfig.getConfig().put(ENFORCE_REVOCATION_STATUS_CONFIG, "true");
+        authConfig.getConfig().put("statusListAllowedHosts", "status.example.com");
         if (allowMissingStatusClaim) {
             authConfig.getConfig().put(ALLOW_MISSING_STATUS_CLAIM_CONFIG, "true");
         }
@@ -220,6 +221,7 @@ public class MdocRevocationStatusTest extends MdocBaseTest {
         // Setup auth config with revocation enabled
         var authConfig = new AuthenticatorConfigModel();
         authConfig.getConfig().put(ENFORCE_REVOCATION_STATUS_CONFIG, "true");
+        authConfig.getConfig().put("statusListAllowedHosts", "status.example.com");
 
         var requestObject = new RequestObject()
                 .setClientId("x509_san_dns:example.com")

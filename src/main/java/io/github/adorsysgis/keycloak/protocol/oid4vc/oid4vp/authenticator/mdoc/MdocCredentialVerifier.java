@@ -112,7 +112,8 @@ public class MdocCredentialVerifier implements CredentialVerifier {
                 tokenStatusValidator.validate(
                         verificationContext.getVerifiedMsoPayload(),
                         authReqs.shouldAllowMissingStatusClaim(),
-                        context.statusListTrustMaterialProviderAliases());
+                        context.statusListTrustMaterialProviderAliases(),
+                        context.authRequirements().getStatusListAllowedHosts());
             } catch (ReferencedTokenValidationException e) {
                 throw new VerificationException(
                         String.format(

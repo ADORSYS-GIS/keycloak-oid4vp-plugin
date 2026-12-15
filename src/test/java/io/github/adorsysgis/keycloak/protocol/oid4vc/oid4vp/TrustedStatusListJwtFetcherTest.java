@@ -3,6 +3,7 @@ package io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp;
 import static io.github.adorsysgis.keycloak.protocol.oid4vc.tokenstatus.ReferencedTokenValidator.ReferencedTokenValidationException;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -28,6 +29,7 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.bouncycastle.asn1.x509.KeyUsage;
@@ -101,7 +103,43 @@ public class TrustedStatusListJwtFetcherTest {
     public void shouldAcceptTrustedStatusListJwts() throws Exception {
         String uri = "https://example.com/status-list-jwt";
         setupTrustForStatusListJwt();
-        assertDoesNotThrow(() -> fetcher.fetchStatusListJwt(uri));
+        assertDoesNotThrow(() -> fetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
+    }
+
+    @Test
+    public void shouldRejectDisallowedHostBeforeFetching() {
+        AtomicBoolean requested = new AtomicBoolean();
+        TrustedStatusListJwtFetcher guardedFetcher = new MockTrustedStatusListJwtFetcher(session) {
+            @Override
+            protected String fetchStatusListFromUri(String uri) {
+                requested.set(true);
+                return "";
+            }
+        };
+
+        assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> guardedFetcher.fetchStatusListJwt(
+                        "https://blocked.example/status-list", null, List.of("allowed.example")));
+        assertFalse(requested.get(), "A disallowed status-list destination must not be requested");
+    }
+
+    @Test
+    public void shouldRejectMalformedUriBeforeFetching() {
+        AtomicBoolean requested = new AtomicBoolean();
+        TrustedStatusListJwtFetcher guardedFetcher = new MockTrustedStatusListJwtFetcher(session) {
+            @Override
+            protected String fetchStatusListFromUri(String uri) {
+                requested.set(true);
+                return "";
+            }
+        };
+
+        assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> guardedFetcher.fetchStatusListJwt(
+                        "https://bad host/status-list", null, List.of("allowed.example")));
+        assertFalse(requested.get(), "A malformed status-list URI must not be requested");
     }
 
     @Test
@@ -125,7 +163,8 @@ public class TrustedStatusListJwtFetcherTest {
         when(signatureVerifier.verify(any(), any())).thenReturn(true);
         TrustedStatusListJwtFetcher providerFetcher = new MockTrustedStatusListJwtFetcher(session, resolver);
 
-        assertDoesNotThrow(() -> providerFetcher.fetchStatusListJwt("https://example.com/status-list-jwt", aliases));
+        assertDoesNotThrow(() -> providerFetcher.fetchStatusListJwt(
+                "https://example.com/status-list-jwt", aliases, List.of("example.com")));
 
         ArgumentCaptor<KeyWrapper> keyCaptor = ArgumentCaptor.forClass(KeyWrapper.class);
         Mockito.verify(signatureProvider).verifier(keyCaptor.capture());
@@ -151,7 +190,8 @@ public class TrustedStatusListJwtFetcherTest {
 
         ReferencedTokenValidationException error = assertThrows(
                 ReferencedTokenValidationException.class,
-                () -> providerFetcher.fetchStatusListJwt("https://example.com/status-list-jwt", aliases));
+                () -> providerFetcher.fetchStatusListJwt(
+                        "https://example.com/status-list-jwt", aliases, List.of("example.com")));
 
         assertEquals("Leaf certificate validation failed", error.getMessage());
         assertEquals("Leaf certificate must not be a CA", error.getCause().getMessage());
@@ -168,7 +208,8 @@ public class TrustedStatusListJwtFetcherTest {
 
         ReferencedTokenValidationException error = assertThrows(
                 ReferencedTokenValidationException.class,
-                () -> providerFetcher.fetchStatusListJwt("https://example.com/status-list-jwt", aliases));
+                () -> providerFetcher.fetchStatusListJwt(
+                        "https://example.com/status-list-jwt", aliases, List.of("example.com")));
 
         assertEquals("No configured trust-material identity provider supplied X.509 trust", error.getMessage());
     }
@@ -184,7 +225,8 @@ public class TrustedStatusListJwtFetcherTest {
 
         ReferencedTokenValidationException error = assertThrows(
                 ReferencedTokenValidationException.class,
-                () -> providerFetcher.fetchStatusListJwt("https://example.com/status-list-jwt", aliases));
+                () -> providerFetcher.fetchStatusListJwt(
+                        "https://example.com/status-list-jwt", aliases, List.of("example.com")));
 
         assertEquals(
                 "Status List JWT x5c validation through configured trust-material providers failed",
@@ -195,14 +237,18 @@ public class TrustedStatusListJwtFetcherTest {
     @Test
     public void shouldRejectNonHttpsURIs() {
         String uri = "http://example.com/status-list-jwt";
-        var e = assertThrows(ReferencedTokenValidationException.class, () -> fetcher.fetchStatusListJwt(uri));
-        assertTrue(e.getMessage().startsWith("Status list JWT URI must use HTTPS:"));
+        var e = assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> fetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
+        assertEquals("Status List JWT URI must be an absolute HTTPS URI", e.getMessage());
     }
 
     @Test
     public void shouldRejectInvalidStatusListJwts_NoX5C() {
         String uri = "https://example.com/status-list-jwt+no-x5c";
-        var e = assertThrows(ReferencedTokenValidationException.class, () -> fetcher.fetchStatusListJwt(uri));
+        var e = assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> fetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
         assertEquals("Could not extract verifier from X5C certificate chain", e.getMessage());
         assertTrue(e.getCause().getMessage().contains("x5c header"));
     }
@@ -214,7 +260,9 @@ public class TrustedStatusListJwtFetcherTest {
                 "/tokenstatus/status-list-jwt+invalid-signature.txt");
         setupTrustForJwt(statusListJwt);
         setupSignatureMock(Algorithm.ES256, false);
-        var e = assertThrows(ReferencedTokenValidationException.class, () -> fetcher.fetchStatusListJwt(uri));
+        var e = assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> fetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
         assertEquals("Invalid JWS signature", e.getMessage());
     }
 
@@ -226,7 +274,9 @@ public class TrustedStatusListJwtFetcherTest {
         TruststoreProvider truststoreProvider = session.getProvider(TruststoreProvider.class);
         Mockito.when(truststoreProvider.getRootCertificates()).thenReturn(Map.of());
 
-        var e = assertThrows(ReferencedTokenValidationException.class, () -> fetcher.fetchStatusListJwt(uri));
+        var e = assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> fetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
         assertTrue(e.getMessage().contains("No trusted root certificates available for validation"));
     }
 
@@ -237,7 +287,9 @@ public class TrustedStatusListJwtFetcherTest {
         // Simulate Keycloak returning no TruststoreProvider
         Mockito.when(session.getProvider(TruststoreProvider.class)).thenReturn(null);
 
-        var e = assertThrows(ReferencedTokenValidationException.class, () -> fetcher.fetchStatusListJwt(uri));
+        var e = assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> fetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
         assertEquals("No Keycloak global truststore configured; cannot validate certificate chain", e.getMessage());
     }
 
@@ -250,7 +302,9 @@ public class TrustedStatusListJwtFetcherTest {
         Mockito.when(session.getProvider(TruststoreProvider.class)).thenReturn(truststoreProvider);
         Mockito.when(truststoreProvider.getTruststore()).thenReturn(null);
 
-        var e = assertThrows(ReferencedTokenValidationException.class, () -> fetcher.fetchStatusListJwt(uri));
+        var e = assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> fetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
         assertEquals("No Keycloak global truststore configured; cannot validate certificate chain", e.getMessage());
     }
 
@@ -262,7 +316,9 @@ public class TrustedStatusListJwtFetcherTest {
         // Move time far into the future
         Time.setOffset(1000000000);
 
-        var e = assertThrows(ReferencedTokenValidationException.class, () -> fetcher.fetchStatusListJwt(uri));
+        var e = assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> fetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
         assertTrue(e.getMessage().contains("Certificate chain validation failed"));
         assertHasCause(e, CertificateExpiredException.class);
     }
@@ -293,7 +349,9 @@ public class TrustedStatusListJwtFetcherTest {
             }
         };
 
-        var e = assertThrows(ReferencedTokenValidationException.class, () -> customFetcher.fetchStatusListJwt(uri));
+        var e = assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> customFetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
         assertTrue(e.getMessage().contains("Certificate chain too long"));
     }
 
@@ -322,7 +380,9 @@ public class TrustedStatusListJwtFetcherTest {
         Mockito.when(truststoreProvider.getRootCertificates())
                 .thenReturn(Map.of(caCert.getSubjectX500Principal(), List.of(caCert)));
 
-        var e = assertThrows(ReferencedTokenValidationException.class, () -> customFetcher.fetchStatusListJwt(uri));
+        var e = assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> customFetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
         assertEquals("Leaf certificate must not be a CA", e.getCause().getMessage());
     }
 
@@ -352,7 +412,9 @@ public class TrustedStatusListJwtFetcherTest {
         Mockito.when(truststoreProvider.getRootCertificates())
                 .thenReturn(Map.of(caCert.getSubjectX500Principal(), List.of(caCert)));
 
-        var e = assertThrows(ReferencedTokenValidationException.class, () -> customFetcher.fetchStatusListJwt(uri));
+        var e = assertThrows(
+                ReferencedTokenValidationException.class,
+                () -> customFetcher.fetchStatusListJwt(uri, null, List.of("example.com")));
         assertEquals(
                 "Leaf certificate missing Digital Signature KeyUsage",
                 e.getCause().getMessage());

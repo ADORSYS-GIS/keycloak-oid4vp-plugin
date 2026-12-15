@@ -80,6 +80,19 @@ public class ReferencedTokenValidator {
      */
     public void validate(JsonNode tokenPayload, boolean allowMissingStatusClaim, String trustMaterialProviderAliases)
             throws ReferencedTokenValidationException {
+        validate(tokenPayload, allowMissingStatusClaim, trustMaterialProviderAliases, null);
+    }
+
+    /**
+     * Validates a Referenced Token using the selected trust providers and Status List destination policy.
+     * A non-null empty host list rejects all fetch destinations.
+     */
+    public void validate(
+            JsonNode tokenPayload,
+            boolean allowMissingStatusClaim,
+            String trustMaterialProviderAliases,
+            List<String> statusListAllowedHosts)
+            throws ReferencedTokenValidationException {
         if (tokenPayload.get(STATUS_FIELD) == null && allowMissingStatusClaim) {
             return;
         }
@@ -91,7 +104,8 @@ public class ReferencedTokenValidator {
             StatusInfo statusInfo = extractStatusInfo(tokenPayload);
 
             // Fetch and validate status list token
-            JsonNode statusListToken = fetchStatusListToken(statusInfo.uri, trustMaterialProviderAliases);
+            JsonNode statusListToken =
+                    fetchStatusListToken(statusInfo.uri, trustMaterialProviderAliases, statusListAllowedHosts);
 
             // Extract and validate status list data
             StatusList statusList = extractStatusList(statusListToken);
@@ -208,10 +222,14 @@ public class ReferencedTokenValidator {
      * @return The status list token as JsonNode
      * @throws ReferencedTokenValidationException if fetching or validation fails
      */
-    private JsonNode fetchStatusListToken(String uri, String trustMaterialProviderAliases)
+    private JsonNode fetchStatusListToken(
+            String uri, String trustMaterialProviderAliases, List<String> statusListAllowedHosts)
             throws ReferencedTokenValidationException {
         try {
-            String jwtToken = statusListJwtFetcher.fetchStatusListJwt(uri, trustMaterialProviderAliases);
+            String jwtToken = statusListAllowedHosts == null
+                    ? statusListJwtFetcher.fetchStatusListJwt(uri, trustMaterialProviderAliases)
+                    : statusListJwtFetcher.fetchStatusListJwt(
+                            uri, trustMaterialProviderAliases, statusListAllowedHosts);
 
             JOSE joseToken = JOSEParser.parse(jwtToken);
 
