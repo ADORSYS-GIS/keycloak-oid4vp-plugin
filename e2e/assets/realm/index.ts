@@ -159,6 +159,8 @@ const realm = {
         // This is the whole point of the journey: once the token-status
         // plugin revokes the credential, the presentation is rejected.
         enforceRevocationStatus: "true",
+        // The plugin only fetches Status List JWTs from explicitly allowed hosts.
+        statusListAllowedHosts: "status-list-server-tls",
       },
     },
   ],

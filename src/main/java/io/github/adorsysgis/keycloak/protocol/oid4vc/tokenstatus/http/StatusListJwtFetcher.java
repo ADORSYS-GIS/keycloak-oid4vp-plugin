@@ -1,6 +1,7 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.tokenstatus.http;
 
 import io.github.adorsysgis.keycloak.protocol.oid4vc.tokenstatus.ReferencedTokenValidator.ReferencedTokenValidationException;
+import java.util.List;
 
 /**
  * Functional interface for fetching Status List JWT tokens.
@@ -36,5 +37,17 @@ public interface StatusListJwtFetcher {
                     "This Status List JWT fetcher does not support trust-material identity providers");
         }
         return fetchStatusListJwt(uri);
+    }
+
+    /**
+     * Fetches a Status List JWT only when its destination matches the configured host policy.
+     * Custom fetchers must override this method to enforce the policy on the actual request and
+     * any redirects; the default implementation validates the initial URI before delegating.
+     */
+    default String fetchStatusListJwt(
+            String uri, String trustMaterialProviderAliases, List<String> allowedHostPatterns)
+            throws ReferencedTokenValidationException {
+        StatusListUriPolicy.validate(uri, allowedHostPatterns);
+        return fetchStatusListJwt(uri, trustMaterialProviderAliases);
     }
 }

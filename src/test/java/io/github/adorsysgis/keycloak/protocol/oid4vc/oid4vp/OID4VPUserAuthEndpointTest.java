@@ -1242,7 +1242,12 @@ public class OID4VPUserAuthEndpointTest extends OID4VPBaseUserAuthEndpointTest {
     private void assertStatusListAuthentication(String trustProviderAlias, boolean expectedToSucceed) throws Exception {
         AuthenticationProfileSamples.ProfileSample profiles = AuthenticationProfileSamples.dualProfile();
         Map<String, String> revocationConfig = Map.of(
-                ENFORCE_REVOCATION_STATUS_CONFIG, "true", STATUS_LIST_TRUST_MATERIAL_IDPS_CONFIG, trustProviderAlias);
+                ENFORCE_REVOCATION_STATUS_CONFIG,
+                "true",
+                STATUS_LIST_TRUST_MATERIAL_IDPS_CONFIG,
+                trustProviderAlias,
+                "statusListAllowedHosts",
+                "example.com");
 
         withAuthenticationProfile(profiles.json(), "default", revocationConfig, (apiFlow, requestObject) -> {
             String sdJwtVpToken = presentSdJwt(requestObject);

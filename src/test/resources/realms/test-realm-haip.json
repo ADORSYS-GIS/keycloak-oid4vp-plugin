@@ -66,6 +66,7 @@
         "credentialTypes": "https://credentials.example.com/identity_credential",
         "requireExpClaim": "true",
         "enforceRevocationStatus": "true",
+        "statusListAllowedHosts": "example.com",
         "clientIdentifierPrefix": "x509_hash",
         "responseMode": "direct_post.jwt",
         "requestUriMethod": "post",

@@ -1,6 +1,7 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.config;
 
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.authenticator.OID4VPAuthenticatorFactory;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.tokenstatus.http.StatusListUriPolicy;
 import java.util.List;
 import java.util.Map;
 import org.jboss.logging.Logger;
@@ -30,6 +31,7 @@ public class AuthRequirements {
     private final boolean enforceRevocationStatus;
     private final boolean allowMissingStatusClaim;
     private final boolean requireCryptographicHolderBinding;
+    private final List<String> statusListAllowedHosts;
 
     public AuthRequirements(AuthenticatorConfigModel authConfig) {
         logger.debugf("Collecting authentication requirement properties");
@@ -71,6 +73,9 @@ public class AuthRequirements {
         this.allowMissingStatusClaim = Boolean.parseBoolean(config.getOrDefault(
                 OID4VPAuthenticatorFactory.ALLOW_MISSING_STATUS_CLAIM_CONFIG,
                 String.valueOf(OID4VPAuthenticatorFactory.ALLOW_MISSING_STATUS_CLAIM_CONFIG_DEFAULT)));
+
+        this.statusListAllowedHosts = StatusListUriPolicy.parseHosts(
+                config.get(OID4VPAuthenticatorFactory.STATUS_LIST_ALLOWED_HOSTS_CONFIG));
     }
 
     public List<String> getCredentialTypes() {
@@ -107,6 +112,10 @@ public class AuthRequirements {
 
     public boolean shouldAllowMissingStatusClaim() {
         return allowMissingStatusClaim;
+    }
+
+    public List<String> getStatusListAllowedHosts() {
+        return statusListAllowedHosts;
     }
 
     private static List<String> parseMultiStr(String str) {

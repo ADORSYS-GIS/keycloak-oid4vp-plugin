@@ -404,7 +404,36 @@ Currently only applies to SD-JWT VC; mDoc does not specify a device-signed times
 |`statusListTrustMaterialIdps`
 |_(empty)_
 |Comma-separated aliases of Keycloak trust-material identity providers used to validate the `x5c` chain of fetched Status List JWTs. When aliases are configured, only those providers establish trust and validation fails if none accepts the chain. When empty, the global Keycloak truststore is used for backward compatibility; see <<global-truststore>>.
+
+|`statusListAllowedHosts`
+|_(empty; denies all hosts)_
+|Required comma-separated destination allowlist for Status List JWT retrieval. Entries are exact hostnames (`status.example.org`) or subdomain patterns (`*.status.example.org`). A wildcard matches subdomains only, not the apex hostname. Hosts not listed are rejected before an outbound request is made. HTTPS is required, and redirects are disabled.
 |===
+
+=== Outgoing HTTP timeouts
+
+Status List retrieval uses Keycloak's default outgoing HTTP client, including its configured truststore and proxy. Configure its connection-establishment and socket inactivity timeouts to bound requests to allowed status-list hosts:
+
+[source,bash]
+----
+bin/kc.sh start \
+  --spi-connections-http-client--default--connection-request-timeout-millis=10000 \
+  --spi-connections-http-client--default--establish-connection-timeout-millis=5000 \
+  --spi-connections-http-client--default--socket-timeout-millis=10000
+----
+
+The settings can also be supplied with the environment variables
+`KC_SPI_CONNECTIONS_HTTP_CLIENT__DEFAULT__CONNECTION_REQUEST_TIMEOUT_MILLIS`,
+`KC_SPI_CONNECTIONS_HTTP_CLIENT__DEFAULT__ESTABLISH_CONNECTION_TIMEOUT_MILLIS` and
+`KC_SPI_CONNECTIONS_HTTP_CLIENT__DEFAULT__SOCKET_TIMEOUT_MILLIS`. Keycloak's
+`establish-connection-timeout-millis` bounds opening the socket; `socket-timeout-millis` bounds
+inactivity while receiving data. The connection-establishment timeout must be lower than
+`connection-request-timeout-millis` to take effect. See the
+https://www.keycloak.org/server/outgoinghttp[Keycloak outgoing HTTP configuration] for details.
+
+When `enforceRevocationStatus` is enabled, configure `statusListAllowedHosts` for every Status List host
+used by accepted credentials. An empty allowlist blocks all Status List requests, so credentials with
+status claims cannot be verified until an allowed host is configured.
 
 [[global-truststore]]
 === Status List signer trust via the global truststore (legacy)
@@ -473,7 +502,8 @@ Configured trust-material providers are authoritative. The global truststore is 
     "fallbackToIsoSpecSessionTranscript": false,
     "enforceRevocationStatus": false,
     "allowMissingStatusClaim": false,
-    "statusListTrustMaterialIdps": "status-list-x509,status-list-etsi"
+    "statusListTrustMaterialIdps": "status-list-x509,status-list-etsi",
+    "statusListAllowedHosts": "status.example.org,*.status.example.org"
   }
 }
 ----

@@ -83,6 +83,8 @@ public class OID4VPAuthenticatorFactory implements AuthenticatorFactory, OID4VPE
 
     public static final String STATUS_LIST_TRUST_MATERIAL_IDPS_CONFIG = "statusListTrustMaterialIdps";
 
+    public static final String STATUS_LIST_ALLOWED_HOSTS_CONFIG = "statusListAllowedHosts";
+
     static {
         ProviderConfigProperty property;
 
@@ -253,6 +255,14 @@ public class OID4VPAuthenticatorFactory implements AuthenticatorFactory, OID4VPE
         property.setType(ProviderConfigProperty.STRING_TYPE);
         property.setHelpText(
                 "Optional comma-separated aliases of trust-material identity providers used to validate Status List JWT x5c chains. When configured, only these providers establish trust. When empty, the Keycloak global truststore is used for backward compatibility.");
+        configProperties.add(property);
+
+        property = new ProviderConfigProperty();
+        property.setName(STATUS_LIST_ALLOWED_HOSTS_CONFIG);
+        property.setLabel("Allowed Status List hosts");
+        property.setType(ProviderConfigProperty.STRING_TYPE);
+        property.setHelpText(
+                "Required comma-separated exact hosts or *.example.org subdomain patterns for Status List JWT retrieval. Empty means no hosts are allowed.");
         configProperties.add(property);
     }
 
