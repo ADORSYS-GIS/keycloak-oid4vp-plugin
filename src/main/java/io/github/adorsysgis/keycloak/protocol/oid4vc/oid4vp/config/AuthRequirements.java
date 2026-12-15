@@ -74,8 +74,8 @@ public class AuthRequirements {
                 OID4VPAuthenticatorFactory.ALLOW_MISSING_STATUS_CLAIM_CONFIG,
                 String.valueOf(OID4VPAuthenticatorFactory.ALLOW_MISSING_STATUS_CLAIM_CONFIG_DEFAULT)));
 
-        this.statusListAllowedHosts = StatusListUriPolicy.parseHosts(
-                config.get(OID4VPAuthenticatorFactory.STATUS_LIST_ALLOWED_HOSTS_CONFIG));
+        this.statusListAllowedHosts =
+                StatusListUriPolicy.parseHosts(config.get(OID4VPAuthenticatorFactory.STATUS_LIST_ALLOWED_HOSTS_CONFIG));
     }
 
     public List<String> getCredentialTypes() {

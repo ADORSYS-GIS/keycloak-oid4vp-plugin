@@ -104,8 +104,8 @@ public class ReferencedTokenValidator {
             StatusInfo statusInfo = extractStatusInfo(tokenPayload);
 
             // Fetch and validate status list token
-            JsonNode statusListToken = fetchStatusListToken(
-                    statusInfo.uri, trustMaterialProviderAliases, statusListAllowedHosts);
+            JsonNode statusListToken =
+                    fetchStatusListToken(statusInfo.uri, trustMaterialProviderAliases, statusListAllowedHosts);
 
             // Extract and validate status list data
             StatusList statusList = extractStatusList(statusListToken);

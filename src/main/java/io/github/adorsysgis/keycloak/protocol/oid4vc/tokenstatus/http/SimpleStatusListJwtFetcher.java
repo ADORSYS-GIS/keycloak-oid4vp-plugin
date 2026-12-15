@@ -33,8 +33,7 @@ public class SimpleStatusListJwtFetcher implements StatusListJwtFetcher {
     }
 
     @Override
-    public String fetchStatusListJwt(
-            String uri, String trustMaterialProviderAliases, List<String> allowedHostPatterns)
+    public String fetchStatusListJwt(String uri, String trustMaterialProviderAliases, List<String> allowedHostPatterns)
             throws ReferencedTokenValidationException {
         if (StringUtil.isNotBlank(trustMaterialProviderAliases)) {
             throw new ReferencedTokenValidationException(

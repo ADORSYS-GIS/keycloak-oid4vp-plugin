@@ -44,8 +44,7 @@ public interface StatusListJwtFetcher {
      * Custom fetchers must override this method to enforce the policy on the actual request and
      * any redirects; the default implementation validates the initial URI before delegating.
      */
-    default String fetchStatusListJwt(
-            String uri, String trustMaterialProviderAliases, List<String> allowedHostPatterns)
+    default String fetchStatusListJwt(String uri, String trustMaterialProviderAliases, List<String> allowedHostPatterns)
             throws ReferencedTokenValidationException {
         StatusListUriPolicy.validate(uri, allowedHostPatterns);
         return fetchStatusListJwt(uri, trustMaterialProviderAliases);

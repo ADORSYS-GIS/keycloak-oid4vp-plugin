@@ -48,8 +48,8 @@ class StatusListUriPolicyTest {
 
     @Test
     void rejectsMalformedConfiguredPatterns() {
-        IllegalStateException error = assertThrows(
-                IllegalStateException.class, () -> StatusListUriPolicy.parseHosts("example.org/path"));
+        IllegalStateException error =
+                assertThrows(IllegalStateException.class, () -> StatusListUriPolicy.parseHosts("example.org/path"));
         assertTrue(error.getMessage().contains("Invalid status-list host pattern"));
     }
 }

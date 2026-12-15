@@ -34,11 +34,7 @@ public final class StatusListUriPolicy {
         if (host.endsWith(".")) {
             host = host.substring(0, host.length() - 1);
         }
-        if (host.isEmpty()
-                || host.contains("*")
-                || host.contains("/")
-                || host.contains(":")
-                || host.contains("@")) {
+        if (host.isEmpty() || host.contains("*") || host.contains("/") || host.contains(":") || host.contains("@")) {
             throw new IllegalStateException("Invalid status-list host pattern: " + pattern);
         }
         String normalized = host.toLowerCase(Locale.ROOT);
@@ -53,9 +49,7 @@ public final class StatusListUriPolicy {
             return false;
         }
         for (String label : host.split("\\.", -1)) {
-            if (label.isEmpty()
-                    || label.length() > 63
-                    || !label.matches("[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")) {
+            if (label.isEmpty() || label.length() > 63 || !label.matches("[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")) {
                 return false;
             }
         }
@@ -84,11 +78,12 @@ public final class StatusListUriPolicy {
             host = host.substring(0, host.length() - 1);
         }
         final String normalizedHost = host;
-        boolean allowed = allowedHostPatterns != null && allowedHostPatterns.stream().anyMatch(pattern ->
-                pattern.startsWith("*.")
-                        ? normalizedHost.endsWith(pattern.substring(1))
-                                && normalizedHost.length() > pattern.length() - 1
-                        : normalizedHost.equals(pattern));
+        boolean allowed = allowedHostPatterns != null
+                && allowedHostPatterns.stream()
+                        .anyMatch(pattern -> pattern.startsWith("*.")
+                                ? normalizedHost.endsWith(pattern.substring(1))
+                                        && normalizedHost.length() > pattern.length() - 1
+                                : normalizedHost.equals(pattern));
         if (!allowed) {
             throw new ReferencedTokenValidationException("Status List JWT host is not allowed: " + host);
         }

@@ -60,8 +60,7 @@ public class TrustedStatusListJwtFetcher extends SimpleStatusListJwtFetcher {
     }
 
     @Override
-    public String fetchStatusListJwt(
-            String uri, String trustMaterialProviderAliases, List<String> allowedHostPatterns)
+    public String fetchStatusListJwt(String uri, String trustMaterialProviderAliases, List<String> allowedHostPatterns)
             throws ReferencedTokenValidationException {
         // Validate before any network activity. Automatic redirects are disabled by the base
         // fetcher, so the request can never leave this already-approved destination.

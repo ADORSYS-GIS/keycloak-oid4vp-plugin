@@ -11,8 +11,8 @@ import io.github.adorsysgis.keycloak.protocol.oid4vc.tokenstatus.ReferencedToken
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
-import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.client.methods.HttpRequestBase;
+import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.junit.jupiter.api.Test;
 import org.keycloak.connections.httpclient.HttpClientProvider;
