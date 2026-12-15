@@ -13,8 +13,6 @@
         <#if section = "header">
             ${msg('oid4vpScanPageTitle')}
         <#elseif section = "form">
-            <#-- Load spinner CSS only on this page; do not override theme styles= (that replaces keycloak.v2). -->
-            <link rel="stylesheet" href="${url.resourcesPath}/css/oid4vp.css" />
             <div id="kc-oid4vp-default">
                 <#-- The QR image has no padding of its own, so a white quiet zone should be drawn,
                      especially for dark-mode renderings. -->
