@@ -151,7 +151,8 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
             throw new BadRequestException(errorResponse(
                     Response.Status.BAD_REQUEST, "invalid_request_uri_method", "This request_uri requires HTTP POST"));
         }
-        markRequestRetrieved(authorizationContext);
+        AuthenticationSessionModel authSession = recoverAuthenticationSession(requestId);
+        markRequestRetrieved(authorizationContext, authSession);
         String requestObjectJwt = authorizationContext.getRequestObjectJwt();
         return CorsService.open().add(Response.ok(requestObjectJwt, AUTH_REQ_JWT_MEDIA_TYPE));
     }
@@ -201,7 +202,7 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
 
         authorizationContext = authorizationRequestService.finalizeAuthorizationRequest(
                 config, authSession, authorizationContext, walletNonce, parsedWalletMetadata);
-        markRequestRetrieved(authorizationContext);
+        markRequestRetrieved(authorizationContext, authSession);
 
         return CorsService.open().add(Response.ok(authorizationContext.getRequestObjectJwt(), AUTH_REQ_JWT_MEDIA_TYPE));
     }
@@ -210,12 +211,12 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
      * Marks the authorization context as in progress once the wallet retrieves the request object.
      * No-op if the context is already past {@link AuthorizationContextStatus#PENDING}.
      */
-    private void markRequestRetrieved(AuthorizationContext authorizationContext) {
+    private void markRequestRetrieved(
+            AuthorizationContext authorizationContext, AuthenticationSessionModel authSession) {
         if (!AuthorizationContextStatus.PENDING.equals(authorizationContext.getStatus())) {
             return;
         }
         authorizationContext.setStatus(AuthorizationContextStatus.IN_PROGRESS);
-        AuthenticationSessionModel authSession = session.getContext().getAuthenticationSession();
         new AuthenticationSessionStore(authSession).storeAuthorizationContext(authorizationContext);
     }
 

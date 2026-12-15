@@ -5,6 +5,7 @@
  */
 
 const TRANSITION_DELAY_MS = 1200;
+const VIEW_NAMES = /** @type {const} */ (["default", "loading", "success"]);
 
 let sameDeviceBound = false;
 
@@ -19,11 +20,12 @@ function panel(name) {
 /**
  * Show default | loading | success panel. No-op if markup is absent.
  * Child themes (e.g. d-you) reuse these IDs and only override markup/CSS.
+ * Leaves Keycloak's native page title untouched.
  *
  * @param {Oid4vpView} view
  */
 function showView(view) {
-  for (const name of ["default", "loading", "success"]) {
+  for (const name of VIEW_NAMES) {
     const el = panel(name);
     if (el) {
       el.hidden = name !== view;
