@@ -169,11 +169,10 @@ export const openEudiHubPage = async (page: Page) => {
   await page.getByTestId("eudiHubToken").waitFor();
 };
 
-/** Reads the accessCertificate persisted on the realm's OpenID4VP authenticator. */
-export const getStoredAccessCertificate = async (
+const getOpenId4VpAuthenticatorConfig = async (
   request: APIRequestContext,
-  realm = "test",
-): Promise<string | undefined> => {
+  realm: string,
+): Promise<Record<string, string> | undefined> => {
   const token = await adminToken(request);
   const headers = { Authorization: `Bearer ${token}` };
 
@@ -218,7 +217,88 @@ export const getStoredAccessCertificate = async (
   const config = (await configResponse.json()) as {
     config?: Record<string, string>;
   };
-  return config.config?.accessCertificate;
+  return config.config;
+};
+
+/** Reads the accessCertificate persisted on the realm's OpenID4VP authenticator. */
+export const getStoredAccessCertificate = async (
+  request: APIRequestContext,
+  realm = "test",
+): Promise<string | undefined> =>
+  (await getOpenId4VpAuthenticatorConfig(request, realm))?.accessCertificate;
+
+/** Reads the global registrationCertificate persisted on the realm's OpenID4VP authenticator. */
+export const getStoredRegistrationCertificate = async (
+  request: APIRequestContext,
+  realm = "test",
+): Promise<string | undefined> =>
+  (await getOpenId4VpAuthenticatorConfig(request, realm))?.registrationCertificate;
+
+/** Reads the issuer_info registration certificate persisted on the realm. */
+export const getStoredIssuerInfoRegistrationCertificate = async (
+  request: APIRequestContext,
+  realm = "test",
+): Promise<string | undefined> => {
+  const token = await adminToken(request);
+  const headers = { Authorization: `Bearer ${token}` };
+  const response = await request.get(`${keycloakUrl}/admin/realms/${realm}`, { headers });
+  if (!response.ok()) {
+    throw new Error(`Could not read realm ${realm}: ${response.status()}`);
+  }
+  const realmRepresentation = (await response.json()) as {
+    attributes?: Record<string, string>;
+  };
+  const rawIssuerInfo = realmRepresentation.attributes?.["oid4vci.issuer_info"];
+  if (!rawIssuerInfo) {
+    return undefined;
+  }
+  const issuerInfo = JSON.parse(rawIssuerInfo) as Array<{ format?: string; data?: unknown }>;
+  const entry = issuerInfo.find((candidate) => candidate.format === "registration_cert");
+  return typeof entry?.data === "string" ? entry.data : undefined;
+};
+
+const findClientScopeId = async (
+  request: APIRequestContext,
+  realm: string,
+  name: string,
+): Promise<string | undefined> => {
+  const token = await adminToken(request);
+  const response = await request.get(`${keycloakUrl}/admin/realms/${realm}/client-scopes`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok()) {
+    throw new Error(`Could not list client scopes: ${response.status()}`);
+  }
+  const scopes = (await response.json()) as Array<{ id: string; name?: string }>;
+  return scopes.find((candidate) => candidate.name === name)?.id;
+};
+
+/** Creates an OID4VC credential client scope when missing, for real target detection. */
+export const ensureOid4vcClientScope = async (
+  request: APIRequestContext,
+  realm: string,
+  name: string,
+  credentialType: string,
+) => {
+  if (await findClientScopeId(request, realm, name)) {
+    return;
+  }
+  const token = await adminToken(request);
+  const response = await request.post(`${keycloakUrl}/admin/realms/${realm}/client-scopes`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: {
+      name,
+      protocol: "oid4vc",
+      attributes: {
+        "vc.credential_configuration_id": name,
+        "vc.verifiable_credential_type": credentialType,
+        "vc.format": "dc+sd-jwt",
+      },
+    },
+  });
+  if (!response.ok()) {
+    throw new Error(`Could not create the OID4VC client scope: ${response.status()}`);
+  }
 };
 
 /** Makes a stub-selectable token that satisfies the page's three-part JWT check. */

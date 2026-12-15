@@ -37,6 +37,7 @@ public class OID4VPProfileConfig {
             Caffeine.newBuilder().maximumSize(MAX_CACHE_SIZE).build();
 
     private final List<AuthenticationProfile> profiles;
+    private final boolean explicitProfiles;
 
     /**
      * Returns a cached {@code OID4VPProfileConfig} for the given authenticator config.
@@ -53,6 +54,7 @@ public class OID4VPProfileConfig {
     public OID4VPProfileConfig(AuthenticatorConfigModel authConfig) {
         Map<String, String> config = OID4VPAuthenticatorFactory.normalizeTextConfigValues(authConfig);
         String configuredProfiles = config.get(PROFILES_CONFIG);
+        this.explicitProfiles = StringUtil.isNotBlank(configuredProfiles);
         this.profiles = StringUtil.isBlank(configuredProfiles)
                 ? List.of(defaultProfile(authConfig))
                 : parseProfiles(configuredProfiles);
@@ -61,6 +63,11 @@ public class OID4VPProfileConfig {
 
     public List<AuthenticationProfile> getProfiles() {
         return profiles;
+    }
+
+    /** Whether the realm explicitly configures profiles instead of using the legacy default. */
+    public boolean hasExplicitProfiles() {
+        return explicitProfiles;
     }
 
     public AuthenticationProfile getProfile(String profileId) {

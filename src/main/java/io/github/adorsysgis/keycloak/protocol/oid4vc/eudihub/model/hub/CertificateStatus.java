@@ -4,15 +4,15 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.Locale;
 
-/** Lifecycle status the EUDI Hub reports for an access certificate. */
-public enum AccessCertificateStatus {
+/** Lifecycle status the EUDI Hub reports for a certificate. */
+public enum CertificateStatus {
     VALID("valid"),
     EXPIRED("expired"),
     REVOKED("revoked");
 
     private final String value;
 
-    AccessCertificateStatus(String value) {
+    CertificateStatus(String value) {
         this.value = value;
     }
 
@@ -23,7 +23,7 @@ public enum AccessCertificateStatus {
     }
 
     @JsonCreator
-    public static AccessCertificateStatus from(String value) {
+    public static CertificateStatus from(String value) {
         if (value == null) {
             return null;
         }

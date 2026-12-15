@@ -8,4 +8,4 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AccessCertificate(
-        String id, String name, AccessCertificateStatus status, String environment, String expirationDate) {}
+        String id, String name, CertificateStatus status, String environment, String expirationDate) {}
