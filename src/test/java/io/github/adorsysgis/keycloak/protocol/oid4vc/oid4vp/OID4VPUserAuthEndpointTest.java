@@ -252,6 +252,15 @@ public class OID4VPUserAuthEndpointTest extends OID4VPBaseUserAuthEndpointTest {
         // Parse response and assert status
         AuthorizationContext statusPayload = parseAuthorizationContext(response);
         assertEquals(AuthorizationContextStatus.PENDING, statusPayload.getStatus());
+
+        // Wallet retrieves the signed request object (QR scan / request_uri dereference)
+        resolveRequestObject(authContext.getAuthorizationRequest());
+
+        HttpResponse inProgressStatus = fetchAuthenticationStatus(transactionId);
+        assertEquals(HttpStatus.SC_OK, inProgressStatus.getStatusLine().getStatusCode());
+        assertEquals(
+                AuthorizationContextStatus.IN_PROGRESS,
+                parseAuthorizationContext(inProgressStatus).getStatus());
     }
 
     @Test

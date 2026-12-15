@@ -151,6 +151,8 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
             throw new BadRequestException(errorResponse(
                     Response.Status.BAD_REQUEST, "invalid_request_uri_method", "This request_uri requires HTTP POST"));
         }
+        AuthenticationSessionModel authSession = recoverAuthenticationSession(requestId);
+        markRequestRetrieved(authorizationContext, authSession);
         String requestObjectJwt = authorizationContext.getRequestObjectJwt();
         return CorsService.open().add(Response.ok(requestObjectJwt, AUTH_REQ_JWT_MEDIA_TYPE));
     }
@@ -200,8 +202,22 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
 
         authorizationContext = authorizationRequestService.finalizeAuthorizationRequest(
                 config, authSession, authorizationContext, walletNonce, parsedWalletMetadata);
+        markRequestRetrieved(authorizationContext, authSession);
 
         return CorsService.open().add(Response.ok(authorizationContext.getRequestObjectJwt(), AUTH_REQ_JWT_MEDIA_TYPE));
+    }
+
+    /**
+     * Marks the authorization context as in progress once the wallet retrieves the request object.
+     * No-op if the context is already past {@link AuthorizationContextStatus#PENDING}.
+     */
+    private void markRequestRetrieved(
+            AuthorizationContext authorizationContext, AuthenticationSessionModel authSession) {
+        if (!AuthorizationContextStatus.PENDING.equals(authorizationContext.getStatus())) {
+            return;
+        }
+        authorizationContext.setStatus(AuthorizationContextStatus.IN_PROGRESS);
+        new AuthenticationSessionStore(authSession).storeAuthorizationContext(authorizationContext);
     }
 
     private void validateRequestUriPostHeaders() {
@@ -437,7 +453,11 @@ public class OID4VPUserAuthEndpoint extends OID4VPUserAuthEndpointBase implement
         ExecutionResult<Boolean> claimResult =
                 clusterProvider.executeIfNotExecuted(taskKey, SessionExpiration.getAuthSessionLifespan(realm), () -> {
                     AuthorizationContext currentContext = store.getAuthorizationContextByRequestId(requestId);
-                    if (!AuthorizationContextStatus.PENDING.equals(currentContext.getStatus())) {
+                    AuthorizationContextStatus status = currentContext.getStatus();
+                    // PENDING: wallet has not fetched the request yet.
+                    // IN_PROGRESS: wallet retrieved the request object and may now respond.
+                    if (!AuthorizationContextStatus.PENDING.equals(status)
+                            && !AuthorizationContextStatus.IN_PROGRESS.equals(status)) {
                         return false;
                     }
 
