@@ -559,8 +559,8 @@ final class StubEudiHubClientProvider implements EudiHubClientProvider {
         List<String> supportUris = token.equals(TOKEN_PASSTHROUGH_TOKEN)
                 ? List.of("https://support.example.test/token/" + token)
                 : token.startsWith(ORGANIZATION_OPTIONS_TOKEN_PREFIX)
-                ? List.of("https://support.example.test", "https://support-alt.example.test")
-                : List.of("https://support.example.test");
+                        ? List.of("https://support.example.test", "https://support-alt.example.test")
+                        : List.of("https://support.example.test");
         return new OrganizationDetails(
                 ORGANIZATION_ID,
                 "Stub Org",
