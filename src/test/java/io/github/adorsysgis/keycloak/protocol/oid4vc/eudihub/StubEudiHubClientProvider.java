@@ -1,5 +1,6 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.eudihub;
 
+import static org.apache.http.HttpStatus.SC_BAD_REQUEST;
 import static org.apache.http.HttpStatus.SC_CONFLICT;
 import static org.apache.http.HttpStatus.SC_OK;
 import static org.apache.http.HttpStatus.SC_SERVICE_UNAVAILABLE;
@@ -31,6 +32,7 @@ import org.keycloak.util.JsonSerialization;
 final class StubEudiHubClientProvider implements EudiHubClientProvider {
 
     static final String TOKEN_PASSTHROUGH_TOKEN = "organizations-token-passthrough";
+    private static final String ORGANIZATION_OPTIONS_TOKEN_PREFIX = "organizations-options-";
     private static final String CREATE_TOKEN_PREFIX = "create-";
     private static final String DUPLICATE_TOKEN_PREFIX = "duplicate-";
     private static final String DUPLICATE_NO_MATCH_TOKEN_PREFIX = "duplicate-no-match-";
@@ -39,6 +41,7 @@ final class StubEudiHubClientProvider implements EudiHubClientProvider {
     private static final String DUPLICATE_MALFORMED_TOKEN_PREFIX = "duplicate-malformed-";
     private static final String MISMATCHED_CERTIFICATE_TOKEN_PREFIX = "mismatched-certificate-";
     private static final String MALFORMED_CERTIFICATE_TOKEN_PREFIX = "malformed-certificate-";
+    private static final String UPSTREAM_CLIENT_FAILURE_TOKEN_PREFIX = "upstream-client-failure-";
     private static final String UPSTREAM_FAILURE_TOKEN_PREFIX = "upstream-failure-";
     private static final String ORGANIZATION_ID = "stub-organization";
     private static final String EXISTING_CERTIFICATE_ID = "existing-certificate";
@@ -54,11 +57,13 @@ final class StubEudiHubClientProvider implements EudiHubClientProvider {
                     ORGANIZATION_ID, token.equals(TOKEN_PASSTHROUGH_TOKEN) ? token : "Stub Org"))));
         }
         if (path.endsWith("/organizations/" + ORGANIZATION_ID)) {
-            String supportUri = token.equals(TOKEN_PASSTHROUGH_TOKEN)
-                    ? "https://support.example.test/token/" + token
-                    : "https://support.example.test";
+            List<String> supportUris = token.equals(TOKEN_PASSTHROUGH_TOKEN)
+                    ? List.of("https://support.example.test/token/" + token)
+                    : token.startsWith(ORGANIZATION_OPTIONS_TOKEN_PREFIX)
+                            ? List.of("https://support.example.test", "https://support-alt.example.test")
+                            : List.of("https://support.example.test");
             return json(new OrganizationDetails(
-                    new OrganizationDetails.ContactInformation(List.of(supportUri)), List.of("sandbox", "live")));
+                    new OrganizationDetails.ContactInformation(supportUris), List.of("sandbox", "live")));
         }
         if (path.endsWith("/access-certificates")) {
             return json(certificatePage(token));
@@ -70,6 +75,9 @@ final class StubEudiHubClientProvider implements EudiHubClientProvider {
     public JsonResponse post(String token, URI uri, Object body) throws IOException {
         if (!(body instanceof AccessCertificateCreationRequest request)) {
             throw new IllegalArgumentException("Unexpected EUDI Hub stub POST body: " + body);
+        }
+        if (token.startsWith(UPSTREAM_CLIENT_FAILURE_TOKEN_PREFIX)) {
+            return hubError(SC_BAD_REQUEST, "Stub Hub rejected request");
         }
         if (token.startsWith(UPSTREAM_FAILURE_TOKEN_PREFIX)) {
             return hubError(SC_SERVICE_UNAVAILABLE, "Stub Hub unavailable");
