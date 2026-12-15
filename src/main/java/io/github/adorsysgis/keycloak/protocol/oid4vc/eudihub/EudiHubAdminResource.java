@@ -194,7 +194,14 @@ public class EudiHubAdminResource {
                 return issuerTarget();
             }
 
-            List<RegistrationTarget> targets = presentationTargets();
+            List<RegistrationTarget> targets;
+            try {
+                targets = presentationTargets();
+            } catch (IllegalStateException e) {
+                throw EudiHubErrors.exception(
+                        Response.Status.CONFLICT.getStatusCode(),
+                        "The realm's OpenID4VP authentication profiles are invalid.");
+            }
             String requestedId = targetId.trim();
             return targets.stream()
                     .filter(target -> target.id().equals(requestedId))
