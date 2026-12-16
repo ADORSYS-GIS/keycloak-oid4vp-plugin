@@ -104,4 +104,30 @@ class OID4VPConfigTest {
         assertTrue(config.verboseErrors());
         assertEquals(2000, config.cacheMaxSize());
     }
+
+    @Test
+    void shouldDisableCertificateRevocationByDefault() {
+        var policy = new OID4VPConfig(null).certificateRevocationPolicy();
+
+        assertFalse(policy.enabled());
+        assertEquals(2000, policy.connectTimeoutMillis());
+        assertEquals(2000, policy.readTimeoutMillis());
+        assertEquals(300, policy.cacheLifespanSeconds());
+    }
+
+    @Test
+    void shouldLoadCertificateRevocationPolicy() {
+        Config.Scope scope = mock(Config.Scope.class);
+        when(scope.getBoolean("certificate-revocation-enabled", false)).thenReturn(true);
+        when(scope.get("certificate-revocation-connect-timeout-millis")).thenReturn("500");
+        when(scope.get("certificate-revocation-read-timeout-millis")).thenReturn("700");
+        when(scope.get("certificate-revocation-cache-lifespan-seconds")).thenReturn("900");
+
+        var policy = new OID4VPConfig(scope).certificateRevocationPolicy();
+
+        assertTrue(policy.enabled());
+        assertEquals(500, policy.connectTimeoutMillis());
+        assertEquals(700, policy.readTimeoutMillis());
+        assertEquals(900, policy.cacheLifespanSeconds());
+    }
 }

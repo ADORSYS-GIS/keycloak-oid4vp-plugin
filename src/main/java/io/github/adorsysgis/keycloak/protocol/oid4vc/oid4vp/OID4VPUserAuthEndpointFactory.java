@@ -1,6 +1,7 @@
 package io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp;
 
 import io.github.adorsysgis.keycloak.protocol.oid4vc.crypto.ExtendedCertificateUtils;
+import io.github.adorsysgis.keycloak.protocol.oid4vc.crypto.PKIXVerificationUtil;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.config.OID4VPConfig;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.migration.OID4VPMigrationManager;
 import io.github.adorsysgis.keycloak.protocol.oid4vc.oid4vp.utils.ErrorResponseSanitizer;
@@ -47,6 +48,7 @@ public class OID4VPUserAuthEndpointFactory implements RealmResourceProviderFacto
     public void init(Config.Scope config) {
         this.pluginConfig = new OID4VPConfig(config);
         ExtendedCertificateUtils.init(this.pluginConfig);
+        PKIXVerificationUtil.init(this.pluginConfig);
         ErrorResponseSanitizer.init(this.pluginConfig);
     }
 
