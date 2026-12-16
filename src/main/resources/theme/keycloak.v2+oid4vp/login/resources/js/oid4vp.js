@@ -26,6 +26,9 @@ function panel(name) {
  * @param {Oid4vpView} view
  */
 function showView(view) {
+  if (!panel(view)) {
+    return;
+  }
   for (const name of VIEW_NAMES) {
     const el = panel(name);
     if (el) {
