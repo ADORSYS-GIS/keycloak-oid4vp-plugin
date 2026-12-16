@@ -111,6 +111,11 @@ body:has(.dyou-card) .pf-v5-c-login__main-body {
     white-space: nowrap;
 }
 
+#kc-oid4vp-error .dyou-title {
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+
 .dyou-status-visual {
     display: flex;
     justify-content: center;

@@ -88,6 +88,31 @@
                         </svg>
                     </div>
                 </div>
+
+                <div id="kc-oid4vp-error" class="dyou-status" hidden aria-live="assertive">
+                    <h1 class="dyou-title pf-v5-u-mt-0 pf-v5-u-mb-md
+                               pf-v5-u-font-size-4xl pf-v5-u-font-weight-bold">
+                        ${msg('dyouErrorTitle')}
+                    </h1>
+                    <p class="dyou-text pf-v5-u-mt-0 pf-v5-u-mb-lg pf-v5-u-font-size-md">
+                        ${msg('dyouErrorText')}
+                    </p>
+                    <div class="dyou-status-visual" aria-hidden="true">
+                        <svg viewBox="0 0 96 96" width="96" height="96" focusable="false">
+                            <circle cx="48" cy="48" r="48" fill="#C9190B"/>
+                            <path d="M32 32 L64 64 M64 32 L32 64"
+                                  fill="none"
+                                  stroke="#FFFFFF"
+                                  stroke-width="7"
+                                  stroke-linecap="round"/>
+                        </svg>
+                    </div>
+                    <p class="dyou-text pf-v5-u-mt-md pf-v5-u-mb-md pf-v5-u-font-size-md">
+                        <a href="#" id="kc-oid4vp-retry" class="dyou-info-link">
+                            ${msg('dyouErrorRetryLbl')}
+                        </a>
+                    </p>
+                </div>
             </div>
 
             <@oid4vpLayout.completionForm />
