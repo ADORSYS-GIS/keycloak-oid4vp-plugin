@@ -60,6 +60,21 @@
                 </div>
             </div>
 
+            <div id="kc-oid4vp-error"
+                 class="pf-v5-u-p-lg"
+                 hidden
+                 aria-live="assertive">
+                <div class="pf-v5-c-alert pf-m-danger" role="alert">
+                    <div class="pf-v5-c-alert__title">${msg('oid4vpErrorTitle')}</div>
+                    <div class="pf-v5-c-alert__description">
+                        <p>${msg('oid4vpErrorText')}</p>
+                        <p class="pf-v5-u-mt-md pf-v5-u-mb-0">
+                            <a href="#" id="kc-oid4vp-retry">${msg('oid4vpErrorRetryLbl')}</a>
+                        </p>
+                    </div>
+                </div>
+            </div>
+
             <@oid4vpLayout.completionForm />
         </#if>
     </#if>

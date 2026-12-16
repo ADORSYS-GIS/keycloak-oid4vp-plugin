@@ -1,13 +1,14 @@
 // @ts-check
 
 /**
- * @typedef {"default" | "loading" | "success"} Oid4vpView
+ * @typedef {"default" | "loading" | "success" | "error"} Oid4vpView
  */
 
 const TRANSITION_DELAY_MS = 1200;
-const VIEW_NAMES = /** @type {const} */ (["default", "loading", "success"]);
+const VIEW_NAMES = /** @type {const} */ (["default", "loading", "success", "error"]);
 
 let sameDeviceBound = false;
+let retryBound = false;
 
 /**
  * @param {string} name
@@ -18,13 +19,16 @@ function panel(name) {
 }
 
 /**
- * Show default | loading | success panel. No-op if markup is absent.
+ * Show default | loading | success | error panel. No-op if markup is absent.
  * Child themes (e.g. d-you) reuse these IDs and only override markup/CSS.
  * Leaves Keycloak's native page title untouched.
  *
  * @param {Oid4vpView} view
  */
 function showView(view) {
+  if (!panel(view)) {
+    return;
+  }
   for (const name of VIEW_NAMES) {
     const el = panel(name);
     if (el) {
@@ -44,6 +48,17 @@ function bindSameDeviceLoading() {
   document
     .getElementById("kc-oid4vp-link")
     ?.addEventListener("click", () => showView("loading"));
+}
+
+function bindRetry() {
+  if (retryBound) {
+    return;
+  }
+  retryBound = true;
+  document.getElementById("kc-oid4vp-retry")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    location.reload();
+  });
 }
 
 /**
@@ -67,14 +82,18 @@ export async function checkAuthStatus(
   maxRetries = 30
 ) {
   bindSameDeviceLoading();
+  bindRetry();
 
   if (currentRetry >= maxRetries) {
-    return console.error("Polling timed out. Please reload to retry.");
+    return reportError("Polling timed out. Please reload to retry.");
   }
 
   try {
     const response = await fetch(statusUrl);
-    if (response.status !== 200 && response.status !== 404) {
+    if (response.status === 404) {
+      return reportError("Session expired. Please reload to retry.");
+    }
+    if (response.status !== 200) {
       throw new Error(`Unexpected response status: ${response.status}`);
     }
 
@@ -107,14 +126,23 @@ export async function checkAuthStatus(
     }
 
     if (data.status !== "success") {
-      return reportError(response.status, data.error_description);
+      return reportError(data.error_description || "Authorization failed.");
     }
 
     showView("loading");
-    const [authorizationCode] = await Promise.all([
-      redeemAuthorizationCode(codeRedemptionUrl, transactionId, codeVerifier),
-      wait(TRANSITION_DELAY_MS),
-    ]);
+    let authorizationCode;
+    try {
+      [authorizationCode] = await Promise.all([
+        redeemAuthorizationCode(codeRedemptionUrl, transactionId, codeVerifier),
+        wait(TRANSITION_DELAY_MS),
+      ]);
+    } catch (redeemError) {
+      const message =
+        redeemError instanceof Error
+          ? redeemError.message
+          : "Authorization code redemption failed";
+      return reportError(message);
+    }
 
     showView("success");
     await wait(TRANSITION_DELAY_MS);
@@ -158,8 +186,17 @@ async function redeemAuthorizationCode(url, transactionId, codeVerifier) {
   });
 
   if (response.status !== 200) {
-    const data = await response.json();
-    throw new Error(data.error_description || "Authorization code redemption failed");
+    let errorDescription;
+    try {
+      const data = await response.json();
+      errorDescription = data?.error_description;
+    } catch {
+      // Non-JSON error response body (e.g. proxy 502/503 HTML)
+    }
+    throw new Error(
+      errorDescription ||
+        `Authorization code redemption failed (HTTP ${response.status})`
+    );
   }
 
   const data = await response.json();
@@ -185,15 +222,11 @@ function submitForm(code) {
 }
 
 /**
- * Handles reporting errors to the user.
+ * Stops the flow and shows the failure panel.
  *
- * @param {number} httpStatus
  * @param {string} message
  */
-function reportError(httpStatus, message) {
-  if (httpStatus == 404) {
-    console.warn("Session expired. Please reload to retry.");
-  } else {
-    console.error(message);
-  }
+function reportError(message) {
+  console.error(message);
+  showView("error");
 }
