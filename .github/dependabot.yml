@@ -45,6 +45,9 @@ updates:
       time: "06:00"
       timezone: "Africa/Douala"
     open-pull-requests-limit: 5
+    ignore:
+      # OpenCode rejects Dependabot as an actor, so these updates cannot be validated automatically.
+      - dependency-name: "anomalyco/opencode/github"
 
   # Admin console npm dependencies
   - package-ecosystem: "npm"

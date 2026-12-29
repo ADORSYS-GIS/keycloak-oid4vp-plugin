@@ -12,10 +12,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write
-  issues: write
-  pull-requests: write
+  contents: read
+  id-token: write # mint the AI gateway token
+  pull-requests: write # comment on a validation run
 
 concurrency:
   group: eudiplo-compatibility-${{ github.ref }}
@@ -29,6 +28,8 @@ env:
 jobs:
   review:
     name: Review EUDIPLO backend updates
+    # Fork pull requests cannot mint the OIDC token the AI gateway needs.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
