@@ -130,11 +130,15 @@ jobs:
         run: ./mvnw clean package -DskipTests --batch-mode
 
       - name: Run all Gatling simulations
+        env:
+          VIRTUAL_USERS: ${{ inputs.virtualUsers || '1000' }}
+          RAMP_DURATION_SECONDS: ${{ inputs.rampDurationSeconds || '15' }}
+          STEADY_DURATION_SECONDS: ${{ inputs.steadyDurationSeconds || '60' }}
         run: |
           ./mvnw gatling:test --batch-mode \
-            -Dgatling.virtualUsers=${{ inputs.virtualUsers || '1000' }} \
-            -Dgatling.rampDurationSeconds=${{ inputs.rampDurationSeconds || '15' }} \
-            -Dgatling.steadyDurationSeconds=${{ inputs.steadyDurationSeconds || '60' }} \
+            -Dgatling.virtualUsers="$VIRTUAL_USERS" \
+            -Dgatling.rampDurationSeconds="$RAMP_DURATION_SECONDS" \
+            -Dgatling.steadyDurationSeconds="$STEADY_DURATION_SECONDS" \
             -Dgatling.runMultipleSimulations=true
 
       - name: Upload Gatling reports

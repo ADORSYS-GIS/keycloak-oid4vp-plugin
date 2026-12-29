@@ -14,6 +14,7 @@ This plugin adds OpenID4VP authentication to Keycloak.
   - [OID4VP authenticator configuration](#oid4vp-authenticator-configuration)
 - [Documentation site (Antora)](#documentation-site-antora)
 - [Releasing to Maven Central](#releasing-to-maven-central)
+- [Static security scanning](#static-security-scanning)
 - [License](#license)
 
 ## Compatibility
@@ -212,6 +213,10 @@ The workflow expects these repository secrets:
 - `GPG_PASSPHRASE`
 
 The release build publishes signed artifacts (`jar`, `sources`, `javadoc`) for version `X.Y.Z`.
+
+## Static security scanning
+
+See [SAST.md](./.github/SAST.md) for how static security scanning works and how findings are handled.
 
 ## License
 

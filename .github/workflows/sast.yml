@@ -1,0 +1,55 @@
+name: SAST
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  schedule:
+    # Every Monday at 05:00 UTC, so new Semgrep rules are applied to main.
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sast-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sast:
+    name: SAST
+    permissions:
+      contents: read
+      actions: read
+      checks: write
+    # Call Semgrep directly: the sast-java and sast-javascript-typescript
+    # wrappers both delegate to sast-semgrep.yml@main. One scan from the
+    # repository root covers Java, TypeScript and JavaScript.
+    uses: ADORSYS-GIS/adorsys-ci-cd-templates/.github/workflows/sast-semgrep.yml@92e829e287d96048b9122445a524690038f02bcb
+    with:
+      runner: ubuntu-latest
+      working-directory: "."
+
+  notify:
+    name: Notify Discord on failure
+    needs: sast
+    if: failure() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/discord-notification
+
+      - name: Notify Discord
+        uses: ./.github/actions/discord-notification
+        with:
+          webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          title: SAST scan failed on main

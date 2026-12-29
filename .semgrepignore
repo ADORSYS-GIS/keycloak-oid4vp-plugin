@@ -1,0 +1,7 @@
+# This file replaces Semgrep's defaults, so keep the test directories it skips.
+test/
+tests/
+
+# Public upstream development key used only by the e2e stack.
+# See e2e/assets/crypto/status-list-server/README.md.
+/e2e/assets/crypto/status-list-server/dev.key
