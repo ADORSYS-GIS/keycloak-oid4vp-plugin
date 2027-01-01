@@ -13,9 +13,9 @@
     "format": "prettier --write ."
   },
   "dependencies": {
-    "@keycloak/keycloak-admin-client": "26.8.2",
-    "@keycloak/keycloak-admin-ui": "26.8.2",
-    "@keycloak/keycloak-ui-shared": "26.8.2",
+    "@keycloak/keycloak-admin-client": "26.8.3",
+    "@keycloak/keycloak-admin-ui": "26.8.3",
+    "@keycloak/keycloak-ui-shared": "26.8.3",
     "@patternfly/patternfly": "^5.4.2",
     "@patternfly/react-core": "^5.4.14",
     "@patternfly/react-icons": "5.4.2",
